@@ -31,13 +31,24 @@ function resolveSslConfig() {
 const pool = new Pool({
   connectionString,
   ssl: resolveSslConfig(),
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
+  max: Number(process.env.DB_POOL_MAX) || 10,
+  idleTimeoutMillis: 10000,
+  connectionTimeoutMillis: 15000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
 });
 
 pool.on('error', (err) => {
-  console.error('Unexpected PostgreSQL pool error:', err);
+  console.error('Unexpected PostgreSQL pool error:', err.message);
+});
+
+pool.on('connect', (client) => {
+  if (!client._hasErrorHandler) {
+    client._hasErrorHandler = true;
+    client.on('error', (err) => {
+      console.error('PostgreSQL client connection error:', err.message);
+    });
+  }
 });
 
 async function runMigrations() {

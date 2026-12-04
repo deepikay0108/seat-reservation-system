@@ -46,22 +46,8 @@ async function releaseExpiredHolds(externalClient = null) {
     return result.rows;
   }
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await client.query(RELEASE_EXPIRED_HOLDS_SQL);
-    await client.query('COMMIT');
-    return result.rows;
-  } catch (err) {
-    try {
-      await client.query('ROLLBACK');
-    } catch {
-      // Ignore rollback errors
-    }
-    throw err;
-  } finally {
-    client.release();
-  }
+  const result = await pool.query(RELEASE_EXPIRED_HOLDS_SQL);
+  return result.rows;
 }
 
 let sweeperTimer = null;
