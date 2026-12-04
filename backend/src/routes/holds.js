@@ -3,6 +3,7 @@ const express = require('express');
 const { pool } = require('../config/db');
 const { authenticate } = require('../middleware/auth');
 const { releaseExpiredHolds } = require('../services/holdExpiry');
+const { ensureEventSeats } = require('../services/seatLayout');
 const {
   extractIdempotencyKey,
   lockAndFindIdempotentResponse,
@@ -24,6 +25,29 @@ function parsePositiveInt(value) {
   return null;
 }
 
+function parseSeatCodes(raw) {
+  if (raw === undefined || raw === null) return { codes: null, error: null };
+  if (!Array.isArray(raw)) {
+    return { codes: null, error: 'seat_codes must be an array of seat code strings.' };
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item.trim() || item.trim().length > 20) {
+      return { codes: null, error: 'Each seat code must be a non-empty string (max 20 chars).' };
+    }
+    const code = item.trim().toUpperCase();
+    if (!seen.has(code)) {
+      seen.add(code);
+      unique.push(code);
+    }
+  }
+  if (unique.length === 0) {
+    return { codes: null, error: 'Select at least one seat to hold.' };
+  }
+  return { codes: unique, error: null };
+}
+
 function normalizePaymentMethod(raw) {
   if (raw === undefined || raw === null || raw === '') {
     return { method: 'UPI', error: null };
@@ -31,7 +55,7 @@ function normalizePaymentMethod(raw) {
   if (typeof raw !== 'string') {
     return { method: null, error: 'payment_method must be UPI, Card, or NetBanking.' };
   }
-  const normalized = raw.trim().toUpperCase();
+  const normalized = raw.trim().toUpperCase().replace(/\s+/g, '');
   if (!PAYMENT_METHODS.has(normalized)) {
     return { method: null, error: 'payment_method must be one of: UPI, Card, NetBanking.' };
   }
@@ -47,24 +71,38 @@ function getHoldTtlSeconds() {
   return 120;
 }
 
+function serializeHold(row) {
+  return {
+    ...row,
+    seat_codes: Array.isArray(row.seat_codes) ? row.seat_codes : [],
+    total_price: Number(row.total_price || 0),
+  };
+}
+
 function serializeBooking(row) {
   return {
     ...row,
+    seat_codes: Array.isArray(row.seat_codes) ? row.seat_codes : [],
     unit_price: Number(row.unit_price || 0),
     total_amount: Number(row.total_amount || 0),
   };
 }
 
-// POST /api/holds - Atomic seat hold (G1) with optional Idempotency-Key (G3)
+// POST /api/holds - Atomic seat hold (G1) supporting exact seat_codes OR seats_count + optional Idempotency-Key (G3)
 router.post('/', authenticate, async (req, res, next) => {
   const eventId = parsePositiveInt(req.body?.event_id);
-  const seatsCount = parsePositiveInt(req.body?.seats_count);
-
   if (!eventId) {
     return res.status(400).json({ error: 'event_id must be a positive integer.' });
   }
+
+  const { codes: requestedSeatCodes, error: seatCodesError } = parseSeatCodes(req.body?.seat_codes);
+  if (seatCodesError) {
+    return res.status(400).json({ error: seatCodesError });
+  }
+
+  let seatsCount = requestedSeatCodes ? requestedSeatCodes.length : parsePositiveInt(req.body?.seats_count);
   if (!seatsCount) {
-    return res.status(400).json({ error: 'seats_count must be a positive integer.' });
+    return res.status(400).json({ error: 'seats_count must be a positive integer or provide seat_codes.' });
   }
 
   const { key: idempotencyKey, error: idemError } = extractIdempotencyKey(req);
@@ -97,7 +135,50 @@ router.post('/', authenticate, async (req, res, next) => {
     // G2: Ensure any lapsed holds release their seats before checking/updating capacity
     await releaseExpiredHolds(client);
 
-    // G1: Atomic conditional update inside PostgreSQL; never check availability in JS first
+    // Fetch event metadata (existence check + ensure seat map exists for legacy events)
+    const eventMetaRes = await client.query('SELECT * FROM events WHERE id = $1', [eventId]);
+    if (eventMetaRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+    const eventMeta = eventMetaRes.rows[0];
+    await ensureEventSeats(client, eventMeta);
+
+    let lockedSeatRows = [];
+
+    if (requestedSeatCodes) {
+      // Lock the exact requested seat rows in deterministic order to avoid deadlocks
+      const seatsRes = await client.query(
+        `SELECT id, seat_code, price, status
+         FROM event_seats
+         WHERE event_id = $1 AND UPPER(seat_code) = ANY($2::text[])
+         ORDER BY id ASC
+         FOR UPDATE`,
+        [eventId, requestedSeatCodes]
+      );
+
+      if (seatsRes.rowCount !== requestedSeatCodes.length) {
+        const foundSet = new Set(seatsRes.rows.map((r) => r.seat_code.toUpperCase()));
+        const invalid = requestedSeatCodes.filter((c) => !foundSet.has(c));
+        await client.query('ROLLBACK');
+        return res.status(400).json({
+          error: `Invalid seat code(s) for this event: ${invalid.join(', ')}`,
+        });
+      }
+
+      const unavailable = seatsRes.rows.filter((r) => r.status !== 'AVAILABLE');
+      if (unavailable.length > 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: `Seat(s) already held or booked: ${unavailable.map((s) => s.seat_code).join(', ')}`,
+          conflicting_seats: unavailable.map((s) => s.seat_code),
+        });
+      }
+
+      lockedSeatRows = seatsRes.rows;
+    }
+
+    // G1: Atomic conditional update inside PostgreSQL; never decide capacity via JS if check
     const updateEventResult = await client.query(
       `UPDATE events
        SET available_seats = available_seats - $1
@@ -107,23 +188,54 @@ router.post('/', authenticate, async (req, res, next) => {
     );
 
     if (updateEventResult.rowCount === 0) {
-      const existsResult = await client.query('SELECT id FROM events WHERE id = $1', [eventId]);
       await client.query('ROLLBACK');
-      if (existsResult.rowCount === 0) {
-        return res.status(404).json({ error: 'Event not found.' });
-      }
       return res.status(409).json({ error: 'Not enough seats available for this event.' });
     }
 
+    if (!requestedSeatCodes) {
+      // Count-only hold: atomically pick `seatsCount` available seats to keep seat_map aligned
+      const pickedRes = await client.query(
+        `SELECT id, seat_code, price, status
+         FROM event_seats
+         WHERE event_id = $1 AND status = 'AVAILABLE'
+         ORDER BY id ASC
+         LIMIT $2
+         FOR UPDATE SKIP LOCKED`,
+        [eventId, seatsCount]
+      );
+
+      if (pickedRes.rowCount < seatsCount) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Not enough seats available for this event.' });
+      }
+      lockedSeatRows = pickedRes.rows;
+    }
+
+    const seatCodes = lockedSeatRows.map((s) => s.seat_code);
+    const seatIds = lockedSeatRows.map((s) => s.id);
+    const totalPrice = Number(
+      lockedSeatRows.reduce((sum, s) => sum + Number(s.price || 0), 0).toFixed(2)
+    );
+
     const holdResult = await client.query(
-      `INSERT INTO holds (event_id, user_id, seats_count, status, expires_at)
-       VALUES ($1, $2, $3, 'ACTIVE', NOW() + ($4 * INTERVAL '1 second'))
+      `INSERT INTO holds (event_id, user_id, seats_count, seat_codes, total_price, status, expires_at)
+       VALUES ($1, $2, $3, $4::text[], $5, 'ACTIVE', NOW() + ($6 * INTERVAL '1 second'))
        RETURNING *`,
-      [eventId, req.user.id, seatsCount, ttlSeconds]
+      [eventId, req.user.id, seatsCount, seatCodes, totalPrice, ttlSeconds]
+    );
+
+    const createdHold = serializeHold(holdResult.rows[0]);
+
+    await client.query(
+      `UPDATE event_seats
+       SET status = 'HELD',
+           hold_id = $1
+       WHERE id = ANY($2::int[])`,
+      [createdHold.id, seatIds]
     );
 
     const payload = {
-      hold: holdResult.rows[0],
+      hold: createdHold,
       available_seats: updateEventResult.rows[0].available_seats,
       idempotent_replay: false,
     };
@@ -246,12 +358,17 @@ router.post('/:id/confirm', authenticate, async (req, res, next) => {
       });
     }
 
-    // Fetch authoritative unit ticket price from PostgreSQL
-    const eventResult = await client.query('SELECT ticket_price FROM events WHERE id = $1', [
-      hold.event_id,
-    ]);
-    const unitPrice = Number(eventResult.rows[0]?.ticket_price || 0);
-    const totalAmount = Number((unitPrice * hold.seats_count).toFixed(2));
+    // Authoritative price calculation from held seat prices or event base ticket_price
+    let totalAmount = Number(hold.total_price || 0);
+    if (totalAmount <= 0) {
+      const eventResult = await client.query('SELECT ticket_price FROM events WHERE id = $1', [
+        hold.event_id,
+      ]);
+      const basePrice = Number(eventResult.rows[0]?.ticket_price || 0);
+      totalAmount = Number((basePrice * hold.seats_count).toFixed(2));
+    }
+    const unitPrice = Number((totalAmount / hold.seats_count).toFixed(2));
+    const seatCodes = Array.isArray(hold.seat_codes) ? hold.seat_codes : [];
     const bookingRef = `FSB-${String(hold.event_id).padStart(2, '0')}-${hold.id}-${crypto
       .randomBytes(2)
       .toString('hex')
@@ -261,16 +378,17 @@ router.post('/:id/confirm', authenticate, async (req, res, next) => {
 
     const bookingResult = await client.query(
       `INSERT INTO bookings (
-         hold_id, event_id, user_id, seats_count, idempotency_key,
+         hold_id, event_id, user_id, seats_count, seat_codes, idempotency_key,
          payment_method, payment_status, unit_price, total_amount, booking_ref, status
        )
-       VALUES ($1, $2, $3, $4, $5, $6, 'PAID', $7, $8, $9, 'CONFIRMED')
+       VALUES ($1, $2, $3, $4, $5::text[], $6, $7, 'PAID', $8, $9, $10, 'CONFIRMED')
        RETURNING *`,
       [
         hold.id,
         hold.event_id,
         req.user.id,
         hold.seats_count,
+        seatCodes,
         idempotencyKey,
         paymentMethod,
         unitPrice,
@@ -279,10 +397,20 @@ router.post('/:id/confirm', authenticate, async (req, res, next) => {
       ]
     );
 
+    const createdBooking = serializeBooking(bookingResult.rows[0]);
+
+    await client.query(
+      `UPDATE event_seats
+       SET status = 'BOOKED',
+           booking_id = $1
+       WHERE hold_id = $2`,
+      [createdBooking.id, hold.id]
+    );
+
     await client.query('COMMIT');
 
     return res.status(201).json({
-      booking: serializeBooking(bookingResult.rows[0]),
+      booking: createdBooking,
       idempotent_replay: false,
     });
   } catch (err) {
@@ -380,6 +508,14 @@ router.post('/:id/cancel', authenticate, async (req, res, next) => {
       [holdId]
     );
 
+    await client.query(
+      `UPDATE event_seats
+       SET status = 'AVAILABLE',
+           hold_id = NULL
+       WHERE hold_id = $1 AND status = 'HELD'`,
+      [holdId]
+    );
+
     const updatedEventResult = await client.query(
       `UPDATE events
        SET available_seats = available_seats + $1
@@ -389,7 +525,7 @@ router.post('/:id/cancel', authenticate, async (req, res, next) => {
     );
 
     const payload = {
-      hold: updatedHoldResult.rows[0],
+      hold: serializeHold(updatedHoldResult.rows[0]),
       available_seats: updatedEventResult.rows[0].available_seats,
       idempotent_replay: false,
     };

@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowUpDown, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { api } from '../api/client';
 import EventCard from '../components/EventCard';
 import CreateEventModal from '../components/CreateEventModal';
+import SeatMapModal from '../components/SeatMapModal';
 
-const DEFAULT_CITIES = ['Hyderabad', 'Bangalore', 'Mumbai', 'Delhi'];
-const DEFAULT_CATEGORIES = ['Music', 'Arts', 'Tech', 'Sports'];
+const DEFAULT_CITIES = ['Hyderabad', 'Bangalore', 'Mumbai', 'Delhi NCR', 'Chennai'];
+const DEFAULT_CATEGORIES = ['Music', 'Arts', 'Comedy', 'Tech', 'Sports', 'Workshops', 'Bus/Travel'];
 
-export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
+export default function EventsPage({
+  initialSelectedEvent = null,
+  onClearInitialEvent,
+  onNavigateBookings,
+  onHoldChanged,
+}) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -18,7 +24,18 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('All');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [sortBy, setSortBy] = useState('date_asc');
   const [modalOpen, setModalOpen] = useState(false);
+  const [seatMapEvent, setSeatMapEvent] = useState(initialSelectedEvent);
+
+  useEffect(() => {
+    if (initialSelectedEvent) {
+      setSeatMapEvent(initialSelectedEvent);
+      if (typeof onClearInitialEvent === 'function') {
+        onClearInitialEvent();
+      }
+    }
+  }, [initialSelectedEvent, onClearInitialEvent]);
 
   const fetchEvents = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -61,9 +78,9 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
     return ['All', ...Array.from(merged).sort()];
   }, [events]);
 
-  const filteredEvents = useMemo(() => {
+  const filteredAndSortedEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return events.filter((ev) => {
+    const filtered = events.filter((ev) => {
       const matchesSearch =
         !q ||
         ev.title.toLowerCase().includes(q) ||
@@ -75,15 +92,26 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
         selectedCategory === 'All' || ev.category.toLowerCase() === selectedCategory.toLowerCase();
       return matchesSearch && matchesCity && matchesCategory;
     });
-  }, [events, search, selectedCity, selectedCategory]);
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'price_asc') return Number(a.ticket_price) - Number(b.ticket_price);
+      if (sortBy === 'price_desc') return Number(b.ticket_price) - Number(a.ticket_price);
+      if (sortBy === 'avail_desc') return Number(b.available_seats) - Number(a.available_seats);
+      return new Date(a.event_date).getTime() - new Date(b.event_date).getTime();
+    });
+  }, [events, search, selectedCity, selectedCategory, sortBy]);
 
   const hasActiveFilters =
-    search.trim() !== '' || selectedCity !== 'All' || selectedCategory !== 'All';
+    search.trim() !== '' ||
+    selectedCity !== 'All' ||
+    selectedCategory !== 'All' ||
+    sortBy !== 'date_asc';
 
   const handleResetFilters = () => {
     setSearch('');
     setSelectedCity('All');
     setSelectedCategory('All');
+    setSortBy('date_asc');
   };
 
   const handleSeedSamples = async () => {
@@ -94,7 +122,7 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
       const res = await api.seedEvents();
       setBanner(
         res.inserted_count > 0
-          ? `Loaded ${res.inserted_count} sample event(s) across Hyderabad & Bangalore.`
+          ? `Loaded ${res.inserted_count} sample event(s) across Hyderabad, Bangalore & Mumbai.`
           : 'Sample events are already loaded.'
       );
       await fetchEvents(true);
@@ -110,8 +138,8 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
     await fetchEvents(true);
   };
 
-  const handleHoldSeats = async (eventId, seatsCount, idempotencyKey) => {
-    const result = await api.createHold(eventId, seatsCount, idempotencyKey);
+  const handleQuickHold = async (eventId, seatsCount, idempotencyKey) => {
+    const result = await api.createHold({ eventId, seatsCount, idempotencyKey });
     await fetchEvents(true);
     if (typeof onHoldChanged === 'function') {
       onHoldChanged();
@@ -141,7 +169,7 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
             )}
           </div>
           <p className="mt-1 text-sm text-slate-400">
-            Browse real-time seat inventory and place 2-minute atomic holds.
+            Select seats visually on each venue map and hold them atomically for 2 minutes.
           </p>
         </div>
 
@@ -177,8 +205,9 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
         </div>
       </div>
 
+      {/* Rich Search, Filter & Sort Toolbar */}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-        <div className="sm:col-span-5 relative">
+        <div className="sm:col-span-4 relative">
           <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           <input
             type="text"
@@ -193,7 +222,7 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
           value={selectedCity}
           onChange={(e) => setSelectedCity(e.target.value)}
           aria-label="Filter by city"
-          className="sm:col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+          className="sm:col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
         >
           {cities.map((c) => (
             <option key={c} value={c}>
@@ -215,11 +244,26 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
           ))}
         </select>
 
+        <div className="sm:col-span-2 relative">
+          <ArrowUpDown className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-3 pointer-events-none" />
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort events"
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 pl-8 pr-2 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+          >
+            <option value="date_asc">Soonest Date</option>
+            <option value="price_asc">Price: Low → High</option>
+            <option value="price_desc">Price: High → Low</option>
+            <option value="avail_desc">Most Available</option>
+          </select>
+        </div>
+
         <button
           type="button"
           disabled={!hasActiveFilters}
           onClick={handleResetFilters}
-          title="Reset search and filters"
+          title="Reset search, filters, and sort"
           className="sm:col-span-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -248,17 +292,15 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
             />
           ))}
         </div>
-      ) : filteredEvents.length === 0 ? (
+      ) : filteredAndSortedEvents.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 py-14 px-4 text-center">
           <p className="text-base font-medium text-slate-300">
-            {hasActiveFilters
-              ? 'No events match your active filters'
-              : 'No events created yet'}
+            {hasActiveFilters ? 'No events match your active filters' : 'No events created yet'}
           </p>
           <p className="mt-1 text-sm text-slate-500">
             {hasActiveFilters
               ? 'Reset your search/city/category filters or create a new event.'
-              : 'Load sample Hyderabad & Bangalore events or create your own event.'}
+              : 'Load sample events across Hyderabad, Bangalore & Mumbai, or create your own.'}
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             {hasActiveFilters && (
@@ -292,11 +334,12 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredEvents.map((ev) => (
+          {filteredAndSortedEvents.map((ev) => (
             <EventCard
               key={ev.id}
               event={ev}
-              onHoldCreated={handleHoldSeats}
+              onHoldCreated={handleQuickHold}
+              onOpenSeatMap={(target) => setSeatMapEvent(target)}
               onNavigateBookings={onNavigateBookings}
             />
           ))}
@@ -307,6 +350,19 @@ export default function EventsPage({ onNavigateBookings, onHoldChanged }) {
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         onCreate={handleCreateEvent}
+      />
+
+      <SeatMapModal
+        event={seatMapEvent}
+        isOpen={Boolean(seatMapEvent)}
+        onClose={() => setSeatMapEvent(null)}
+        onHoldSuccess={() => {
+          fetchEvents(true);
+          if (typeof onHoldChanged === 'function') {
+            onHoldChanged();
+          }
+        }}
+        onNavigateBookings={onNavigateBookings}
       />
     </div>
   );

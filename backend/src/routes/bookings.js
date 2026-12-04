@@ -32,6 +32,8 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          h.event_id,
          h.user_id,
          h.seats_count,
+         h.seat_codes,
+         h.total_price,
          h.status,
          h.expires_at,
          h.created_at,
@@ -39,6 +41,7 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          e.city AS event_city,
          e.category AS event_category,
          e.venue AS event_venue,
+         e.layout_type AS event_layout_type,
          e.ticket_price AS event_ticket_price,
          e.event_date AS event_date,
          e.total_capacity,
@@ -57,6 +60,7 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          b.event_id,
          b.user_id,
          b.seats_count,
+         b.seat_codes,
          b.idempotency_key,
          b.payment_method,
          b.payment_status,
@@ -69,6 +73,7 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          e.city AS event_city,
          e.category AS event_category,
          e.venue AS event_venue,
+         e.layout_type AS event_layout_type,
          e.event_date AS event_date,
          e.total_capacity,
          e.available_seats
@@ -82,10 +87,13 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
     return res.status(200).json({
       holds: holdsResult.rows.map((h) => ({
         ...h,
+        seat_codes: Array.isArray(h.seat_codes) ? h.seat_codes : [],
+        total_price: Number(h.total_price || 0),
         event_ticket_price: Number(h.event_ticket_price || 0),
       })),
       bookings: bookingsResult.rows.map((b) => ({
         ...b,
+        seat_codes: Array.isArray(b.seat_codes) ? b.seat_codes : [],
         unit_price: Number(b.unit_price || 0),
         total_amount: Number(b.total_amount || 0),
       })),
@@ -158,6 +166,15 @@ router.post('/bookings/:id/cancel', authenticate, async (req, res, next) => {
       [bookingId]
     );
 
+    await client.query(
+      `UPDATE event_seats
+       SET status = 'AVAILABLE',
+           hold_id = NULL,
+           booking_id = NULL
+       WHERE booking_id = $1 AND status = 'BOOKED'`,
+      [bookingId]
+    );
+
     const updatedEventResult = await client.query(
       `UPDATE events
        SET available_seats = available_seats + $1
@@ -170,6 +187,7 @@ router.post('/bookings/:id/cancel', authenticate, async (req, res, next) => {
     const payload = {
       booking: {
         ...updated,
+        seat_codes: Array.isArray(updated.seat_codes) ? updated.seat_codes : [],
         unit_price: Number(updated.unit_price || 0),
         total_amount: Number(updated.total_amount || 0),
       },

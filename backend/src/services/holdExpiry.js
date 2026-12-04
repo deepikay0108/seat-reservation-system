@@ -13,7 +13,15 @@ const RELEASE_EXPIRED_HOLDS_SQL = `
     SET status = 'EXPIRED'
     FROM expired e
     WHERE h.id = e.id
-    RETURNING e.event_id, e.seats_count
+    RETURNING e.id, e.event_id, e.seats_count
+  ),
+  released_seats AS (
+    UPDATE event_seats es
+    SET status = 'AVAILABLE',
+        hold_id = NULL
+    FROM updated_holds uh
+    WHERE es.hold_id = uh.id AND es.status = 'HELD'
+    RETURNING es.id
   ),
   aggregated AS (
     SELECT event_id, SUM(seats_count)::INT AS released_seats
@@ -28,11 +36,9 @@ const RELEASE_EXPIRED_HOLDS_SQL = `
 `;
 
 /**
- * Releases all active holds whose expires_at <= NOW() and restores their seats
- * back to events.available_seats atomically.
- *
- * If an external pg client (already inside a transaction) is passed, executes
- * using that client; otherwise opens and commits its own transaction.
+ * Releases all active holds whose expires_at <= NOW(), resets their held
+ * event_seats back to AVAILABLE, and restores seats to events.available_seats
+ * atomically in a single PostgreSQL statement/transaction.
  */
 async function releaseExpiredHolds(externalClient = null) {
   if (externalClient) {

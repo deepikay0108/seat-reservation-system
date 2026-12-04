@@ -59,10 +59,6 @@ function getOrCreateKey(storageKey) {
   return existing;
 }
 
-/**
- * Returns a persistent idempotency key for a given hold ID so retries of
- * the confirm request always send the exact same Idempotency-Key.
- */
 export function getHoldIdempotencyKey(holdId) {
   return getOrCreateKey(`${IDEMPOTENCY_PREFIX}${holdId}`);
 }
@@ -115,11 +111,20 @@ async function apiFetch(path, { method = 'GET', body = null, headers = {}, auth 
 }
 
 export const api = {
+  getAuthConfig() {
+    return apiFetch('/api/auth/config', { auth: false });
+  },
   signup(payload) {
     return apiFetch('/api/auth/signup', { method: 'POST', body: payload, auth: false });
   },
   login(payload) {
     return apiFetch('/api/auth/login', { method: 'POST', body: payload, auth: false });
+  },
+  googleAuth(payload) {
+    return apiFetch('/api/auth/google', { method: 'POST', body: payload, auth: false });
+  },
+  getPublicEvents() {
+    return apiFetch('/api/events/public', { auth: false });
   },
   getEvents(params = {}) {
     const query = new URLSearchParams();
@@ -128,6 +133,9 @@ export const api = {
     if (params.category && params.category !== 'All') query.set('category', params.category);
     const qs = query.toString();
     return apiFetch(`/api/events${qs ? `?${qs}` : ''}`);
+  },
+  getEventSeats(eventId) {
+    return apiFetch(`/api/events/${eventId}/seats`);
   },
   seedEvents() {
     return apiFetch('/api/events/seed', { method: 'POST' });
@@ -138,12 +146,18 @@ export const api = {
   createEvent(payload) {
     return apiFetch('/api/events', { method: 'POST', body: payload });
   },
-  createHold(eventId, seatsCount, idempotencyKey = null) {
+  createHold({ eventId, seatsCount = null, seatCodes = null, idempotencyKey = null }) {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
+    const body = { event_id: eventId };
+    if (Array.isArray(seatCodes) && seatCodes.length > 0) {
+      body.seat_codes = seatCodes;
+    } else {
+      body.seats_count = seatsCount;
+    }
     return apiFetch('/api/holds', {
       method: 'POST',
       headers,
-      body: { event_id: eventId, seats_count: seatsCount },
+      body,
     });
   },
   confirmHold(holdId, explicitKey = null, paymentMethod = 'UPI') {

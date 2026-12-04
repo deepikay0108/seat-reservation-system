@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, LogOut, Ticket } from 'lucide-react';
+import { CalendarDays, Home, LogOut, Ticket } from 'lucide-react';
 import { api, clearAuthSession, getAuthToken, getStoredUser } from './api/client';
 import AuthPage from './pages/AuthPage';
 import EventsPage from './pages/EventsPage';
+import LandingPage from './pages/LandingPage';
 import MyBookingsPage from './pages/MyBookingsPage';
 
 export default function App() {
   const [user, setUser] = useState(() => (getAuthToken() ? getStoredUser() : null));
-  const [activeTab, setActiveTab] = useState('events');
+  const [view, setView] = useState(() => (getAuthToken() && getStoredUser() ? 'events' : 'landing'));
+  const [authMode, setAuthMode] = useState('login');
   const [activeHoldCount, setActiveHoldCount] = useState(0);
+  const [selectedLandingEvent, setSelectedLandingEvent] = useState(null);
 
   const refreshActiveHoldCount = useCallback(async (explicitCount = null) => {
     if (typeof explicitCount === 'number') {
@@ -29,6 +32,7 @@ export default function App() {
     const handleUnauthorized = () => {
       setUser(null);
       setActiveHoldCount(0);
+      setView('auth');
     };
     window.addEventListener('fsb:unauthorized', handleUnauthorized);
     return () => window.removeEventListener('fsb:unauthorized', handleUnauthorized);
@@ -44,40 +48,75 @@ export default function App() {
     clearAuthSession();
     setUser(null);
     setActiveHoldCount(0);
-    setActiveTab('events');
+    setSelectedLandingEvent(null);
+    setView('landing');
   };
 
-  if (!user) {
-    return <AuthPage onAuthenticated={(loggedInUser) => setUser(loggedInUser)} />;
+  if (view === 'landing') {
+    return (
+      <LandingPage
+        user={user}
+        onOpenAuth={(mode = 'login') => {
+          setAuthMode(mode);
+          setView('auth');
+        }}
+        onOpenEvents={() => setView('events')}
+        onSelectEvent={(ev) => {
+          setSelectedLandingEvent(ev);
+          setView('events');
+        }}
+      />
+    );
+  }
+
+  if (!user || view === 'auth') {
+    return (
+      <AuthPage
+        initialMode={authMode}
+        onAuthenticated={(loggedInUser) => {
+          setUser(loggedInUser);
+          setView('events');
+        }}
+        onBackToLanding={() => setView('landing')}
+      />
+    );
   }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4 sm:gap-6">
             <button
               type="button"
-              onClick={() => setActiveTab('events')}
+              onClick={() => setView('landing')}
               className="flex items-center gap-2.5 text-left"
+              title="Back to FairSeat Landing Page"
             >
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow">
                 <Ticket className="h-5 w-5" />
               </span>
-              <div>
+              <div className="hidden sm:block">
                 <span className="block text-sm font-bold tracking-tight text-white">FairSeat</span>
                 <span className="block text-[11px] text-slate-400">Seat Booking Engine</span>
               </div>
             </button>
 
-            <nav className="flex items-center gap-1.5">
+            <nav className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setActiveTab('events')}
-                className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  activeTab === 'events'
-                    ? 'bg-slate-800 text-white'
-                    : 'text-slate-400 hover:text-white'
+                onClick={() => setView('landing')}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-400 hover:text-white transition"
+              >
+                <Home className="w-4 h-4" />
+                <span className="hidden sm:inline">Home</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView('events')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  view === 'events' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <CalendarDays className="w-4 h-4" />
@@ -86,9 +125,9 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab('bookings')}
-                className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                  activeTab === 'bookings'
+                onClick={() => setView('bookings')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  view === 'bookings'
                     ? 'bg-slate-800 text-white'
                     : 'text-slate-400 hover:text-white'
                 }`}
@@ -105,7 +144,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden sm:block text-right">
+            <div className="hidden md:block text-right">
               <p className="text-xs font-medium text-white">{user.name}</p>
               <p className="text-[11px] text-slate-400">{user.email}</p>
             </div>
@@ -122,9 +161,11 @@ export default function App() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
-        {activeTab === 'events' ? (
+        {view === 'events' ? (
           <EventsPage
-            onNavigateBookings={() => setActiveTab('bookings')}
+            initialSelectedEvent={selectedLandingEvent}
+            onClearInitialEvent={() => setSelectedLandingEvent(null)}
+            onNavigateBookings={() => setView('bookings')}
             onHoldChanged={() => refreshActiveHoldCount()}
           />
         ) : (

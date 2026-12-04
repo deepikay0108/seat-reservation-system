@@ -2,49 +2,76 @@ const express = require('express');
 const { pool } = require('../config/db');
 const { authenticate } = require('../middleware/auth');
 const { releaseExpiredHolds } = require('../services/holdExpiry');
+const { ensureEventSeats, normalizeLayoutType } = require('../services/seatLayout');
 
 const router = express.Router();
 
 const SAMPLE_EVENTS = [
   {
     title: 'Deccan Indie & Synth Night',
-    description: 'Live electronic and indie music showcase with curated visual projections.',
+    description: 'Live electronic and indie music showcase with tiered VIP & stadium seating.',
     city: 'Hyderabad',
     category: 'Music',
     venue: 'Hitex Open Air Arena, Madhapur',
+    layout_type: 'CONCERT',
     ticket_price: 799,
     days_ahead: 4,
     total_capacity: 40,
   },
   {
     title: 'Distributed Systems & Concurrency Summit',
-    description: 'Deep-dive engineering talks on PostgreSQL locks, queues, and fault tolerance.',
+    description: 'Deep-dive engineering pods on PostgreSQL locks, queues, and fault tolerance.',
     city: 'Bangalore',
     category: 'Tech',
     venue: 'NIMHANS Convention Centre, Hosur Rd',
+    layout_type: 'WORKSHOP',
     ticket_price: 1299,
     days_ahead: 7,
-    total_capacity: 60,
+    total_capacity: 36,
   },
   {
-    title: 'Pottery & Contemporary Printmaking Workshop',
-    description: 'Hands-on weekend studio session with all clay and linocut materials included.',
+    title: 'Pottery & Contemporary Printmaking Studio',
+    description: 'Hands-on weekend studio tables with all clay and linocut materials included.',
     city: 'Hyderabad',
     category: 'Arts',
     venue: 'Kalakriti Art Gallery, Banjara Hills',
+    layout_type: 'WORKSHOP',
     ticket_price: 599,
     days_ahead: 3,
-    total_capacity: 15,
+    total_capacity: 18,
   },
   {
     title: 'Bangalore Midnight Premier Futsal Cup',
-    description: 'Floodlit 5v5 knockout tournament finals with courtside seating.',
+    description: 'Floodlit 5v5 knockout tournament finals with courtside VIP rows.',
     city: 'Bangalore',
     category: 'Sports',
     venue: 'Play Arena, Sarjapur Road',
+    layout_type: 'CONCERT',
     ticket_price: 399,
     days_ahead: 5,
     total_capacity: 30,
+  },
+  {
+    title: 'Mumbai Standup & Improv Special',
+    description: 'An intimate evening of observational comedy and live crowd work.',
+    city: 'Mumbai',
+    category: 'Comedy',
+    venue: 'Habitat Comedy Studio, Khar',
+    layout_type: 'CONCERT',
+    ticket_price: 699,
+    days_ahead: 6,
+    total_capacity: 32,
+  },
+  {
+    title: 'Hyderabad → Bangalore Express Sleeper Coach',
+    description: 'Overnight luxury Volvo multi-axle express with reserved window & aisle seats.',
+    city: 'Hyderabad',
+    category: 'Bus/Travel',
+    venue: 'Gachibowli Pickup Bay 4',
+    layout_type: 'BUS',
+    ticket_price: 950,
+    days_ahead: 2,
+    total_capacity: 24,
   },
 ];
 
@@ -80,6 +107,7 @@ function serializeEvent(ev) {
 
   return {
     ...ev,
+    layout_type: ev.layout_type || 'CONCERT',
     ticket_price: Number(ev.ticket_price || 0),
     total_capacity: totalCapacity,
     available_seats: availableSeats,
@@ -99,6 +127,7 @@ const EVENT_WITH_COUNTS_SELECT = `
     e.city,
     e.category,
     e.venue,
+    e.layout_type,
     e.ticket_price,
     e.event_date,
     e.total_capacity,
@@ -118,28 +147,125 @@ const EVENT_WITH_COUNTS_SELECT = `
   FROM events e
 `;
 
-// G5: System-wide reconciliation check
+// Public read-only highlights for the scrollable landing page (no user PII)
+router.get('/public', async (req, res, next) => {
+  try {
+    await releaseExpiredHolds();
+
+    const result = await pool.query(
+      `SELECT
+         e.id,
+         e.title,
+         e.description,
+         e.city,
+         e.category,
+         e.venue,
+         e.layout_type,
+         e.ticket_price,
+         e.event_date,
+         e.total_capacity,
+         e.available_seats,
+         COALESCE((
+           SELECT SUM(h.seats_count)::INT
+           FROM holds h
+           WHERE h.event_id = e.id AND h.status = 'ACTIVE'
+         ), 0) AS active_holds,
+         COALESCE((
+           SELECT SUM(b.seats_count)::INT
+           FROM bookings b
+           WHERE b.event_id = e.id AND b.status = 'CONFIRMED'
+         ), 0) AS confirmed_bookings
+       FROM events e
+       ORDER BY e.event_date ASC, e.id DESC
+       LIMIT 12`
+    );
+
+    const events = result.rows.map(serializeEvent);
+    const stats = {
+      totalEvents: events.length,
+      totalSeatsAvailable: events.reduce((s, ev) => s + ev.available_seats, 0),
+      totalConfirmedBookings: events.reduce((s, ev) => s + ev.confirmed_bookings, 0),
+      allReconciled: events.every((ev) => ev.reconciled),
+    };
+
+    return res.status(200).json({ events, stats });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// G5: System-wide reconciliation check (counters + seat-map rows)
 router.get('/reconciliation', authenticate, async (req, res, next) => {
   try {
     await releaseExpiredHolds();
 
     const result = await pool.query(
-      `${EVENT_WITH_COUNTS_SELECT}
+      `SELECT
+         e.id,
+         e.title,
+         e.total_capacity,
+         e.available_seats,
+         COALESCE((
+           SELECT SUM(h.seats_count)::INT
+           FROM holds h
+           WHERE h.event_id = e.id AND h.status = 'ACTIVE'
+         ), 0) AS active_holds,
+         COALESCE((
+           SELECT SUM(b.seats_count)::INT
+           FROM bookings b
+           WHERE b.event_id = e.id AND b.status = 'CONFIRMED'
+         ), 0) AS confirmed_bookings,
+         COALESCE((
+           SELECT COUNT(*)::INT
+           FROM event_seats es
+           WHERE es.event_id = e.id
+         ), 0) AS seat_map_total,
+         COALESCE((
+           SELECT COUNT(*)::INT
+           FROM event_seats es
+           WHERE es.event_id = e.id AND es.status = 'AVAILABLE'
+         ), 0) AS seat_map_available,
+         COALESCE((
+           SELECT COUNT(*)::INT
+           FROM event_seats es
+           WHERE es.event_id = e.id AND es.status = 'HELD'
+         ), 0) AS seat_map_held,
+         COALESCE((
+           SELECT COUNT(*)::INT
+           FROM event_seats es
+           WHERE es.event_id = e.id AND es.status = 'BOOKED'
+         ), 0) AS seat_map_booked
+       FROM events e
        ORDER BY e.id ASC`
     );
 
     const events = result.rows.map((row) => {
-      const ev = serializeEvent(row);
+      const totalCapacity = Number(row.total_capacity);
+      const availableSeats = Number(row.available_seats);
+      const activeHolds = Number(row.active_holds);
+      const confirmedBookings = Number(row.confirmed_bookings);
+      const accountedSeats = availableSeats + activeHolds + confirmedBookings;
+      const drift = totalCapacity - accountedSeats;
+
+      const seatMapTotal = Number(row.seat_map_total);
+      const seatMapAligned =
+        seatMapTotal === 0 ||
+        (seatMapTotal === totalCapacity &&
+          Number(row.seat_map_available) === availableSeats &&
+          Number(row.seat_map_held) === activeHolds &&
+          Number(row.seat_map_booked) === confirmedBookings);
+
       return {
-        event_id: ev.id,
-        title: ev.title,
-        total_capacity: ev.total_capacity,
-        available_seats: ev.available_seats,
-        active_holds: ev.active_holds,
-        confirmed_bookings: ev.confirmed_bookings,
-        accounted_seats: ev.accounted_seats,
-        drift: ev.drift,
-        reconciled: ev.reconciled,
+        event_id: row.id,
+        title: row.title,
+        total_capacity: totalCapacity,
+        available_seats: availableSeats,
+        active_holds: activeHolds,
+        confirmed_bookings: confirmedBookings,
+        accounted_seats: accountedSeats,
+        drift,
+        seat_map_aligned: seatMapAligned,
+        reconciled: drift === 0 && seatMapAligned,
       };
     });
 
@@ -175,10 +301,10 @@ router.post('/seed', authenticate, async (req, res, next) => {
       const eventDate = new Date(Date.now() + sample.days_ahead * 24 * 60 * 60 * 1000).toISOString();
       const created = await client.query(
         `INSERT INTO events (
-           title, description, city, category, venue, ticket_price, event_date,
+           title, description, city, category, venue, layout_type, ticket_price, event_date,
            total_capacity, available_seats, created_by
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)
          RETURNING *`,
         [
           sample.title,
@@ -186,13 +312,16 @@ router.post('/seed', authenticate, async (req, res, next) => {
           sample.city,
           sample.category,
           sample.venue,
+          sample.layout_type,
           sample.ticket_price,
           eventDate,
           sample.total_capacity,
           req.user.id,
         ]
       );
-      inserted.push(serializeEvent({ ...created.rows[0], active_holds: 0, confirmed_bookings: 0 }));
+      const createdEvent = created.rows[0];
+      await ensureEventSeats(client, createdEvent);
+      inserted.push(serializeEvent({ ...createdEvent, active_holds: 0, confirmed_bookings: 0 }));
     }
 
     await client.query('COMMIT');
@@ -254,6 +383,81 @@ router.get('/', authenticate, async (req, res, next) => {
   }
 });
 
+router.get('/:id/seats', authenticate, async (req, res, next) => {
+  const eventId = parsePositiveInt(req.params.id);
+  if (!eventId) {
+    return res.status(400).json({ error: 'Invalid event ID.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await releaseExpiredHolds(client);
+
+    const eventResult = await client.query(
+      `${EVENT_WITH_COUNTS_SELECT}
+       WHERE e.id = $1`,
+      [eventId]
+    );
+
+    if (eventResult.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+
+    const eventRow = eventResult.rows[0];
+    await ensureEventSeats(client, eventRow);
+
+    const seatsResult = await client.query(
+      `SELECT
+         es.id,
+         es.seat_code,
+         es.row_label,
+         es.seat_number,
+         es.tier,
+         es.price,
+         es.status,
+         es.hold_id,
+         h.user_id AS hold_user_id,
+         h.expires_at AS hold_expires_at
+       FROM event_seats es
+       LEFT JOIN holds h ON h.id = es.hold_id
+       WHERE es.event_id = $1
+       ORDER BY es.id ASC`,
+      [eventId]
+    );
+
+    await client.query('COMMIT');
+
+    const seats = seatsResult.rows.map((s) => ({
+      id: s.id,
+      seat_code: s.seat_code,
+      row_label: s.row_label,
+      seat_number: s.seat_number,
+      tier: s.tier,
+      price: Number(s.price || 0),
+      status: s.status,
+      held_by_me: s.status === 'HELD' && Number(s.hold_user_id) === req.user.id,
+      hold_id: s.status === 'HELD' && Number(s.hold_user_id) === req.user.id ? s.hold_id : null,
+      hold_expires_at: s.status === 'HELD' ? s.hold_expires_at : null,
+    }));
+
+    return res.status(200).json({
+      event: serializeEvent(eventRow),
+      seats,
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Ignore rollback errors
+    }
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+
 router.get('/:id/reconciliation', authenticate, async (req, res, next) => {
   try {
     const eventId = parsePositiveInt(req.params.id);
@@ -274,6 +478,24 @@ router.get('/:id/reconciliation', authenticate, async (req, res, next) => {
     }
 
     const ev = serializeEvent(result.rows[0]);
+    const seatCountsRes = await pool.query(
+      `SELECT
+         COUNT(*)::INT AS total,
+         COUNT(*) FILTER (WHERE status = 'AVAILABLE')::INT AS available,
+         COUNT(*) FILTER (WHERE status = 'HELD')::INT AS held,
+         COUNT(*) FILTER (WHERE status = 'BOOKED')::INT AS booked
+       FROM event_seats
+       WHERE event_id = $1`,
+      [eventId]
+    );
+    const sc = seatCountsRes.rows[0];
+    const seatMapAligned =
+      sc.total === 0 ||
+      (sc.total === ev.total_capacity &&
+        sc.available === ev.available_seats &&
+        sc.held === ev.active_holds &&
+        sc.booked === ev.confirmed_bookings);
+
     return res.status(200).json({
       event_id: ev.id,
       title: ev.title,
@@ -283,7 +505,8 @@ router.get('/:id/reconciliation', authenticate, async (req, res, next) => {
       confirmed_bookings: ev.confirmed_bookings,
       accounted_seats: ev.accounted_seats,
       drift: ev.drift,
-      reconciled: ev.reconciled,
+      seat_map_aligned: seatMapAligned,
+      reconciled: ev.reconciled && seatMapAligned,
       checked_at: new Date().toISOString(),
     });
   } catch (err) {
@@ -317,54 +540,82 @@ router.get('/:id', authenticate, async (req, res, next) => {
 });
 
 router.post('/', authenticate, async (req, res, next) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+  const city = typeof req.body?.city === 'string' ? req.body.city.trim() : '';
+  const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
+  const venueRaw = typeof req.body?.venue === 'string' ? req.body.venue.trim() : '';
+  const venue = venueRaw || 'Main Venue';
+  const layoutType = normalizeLayoutType(req.body?.layout_type, category);
+  const ticketPrice = parseNonNegativePrice(req.body?.ticket_price);
+  const eventDateRaw = req.body?.event_date;
+  const totalCapacity = parsePositiveInt(req.body?.total_capacity);
+
+  if (!title) {
+    return res.status(400).json({ error: 'Event title is required.' });
+  }
+  if (!city) {
+    return res.status(400).json({ error: 'City is required.' });
+  }
+  if (!category) {
+    return res.status(400).json({ error: 'Category is required.' });
+  }
+  if (!layoutType) {
+    return res.status(400).json({ error: 'layout_type must be CONCERT, BUS, or WORKSHOP.' });
+  }
+  if (ticketPrice === null) {
+    return res.status(400).json({ error: 'ticket_price must be a non-negative number.' });
+  }
+  if (!eventDateRaw || Number.isNaN(Date.parse(eventDateRaw))) {
+    return res.status(400).json({ error: 'A valid event_date (ISO timestamp) is required.' });
+  }
+  if (!totalCapacity || totalCapacity > 2000) {
+    return res.status(400).json({ error: 'total_capacity must be an integer between 1 and 2000.' });
+  }
+
+  const eventDate = new Date(eventDateRaw).toISOString();
+  const client = await pool.connect();
+
   try {
-    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-    const description = typeof req.body?.description === 'string' ? req.body.description.trim() : '';
-    const city = typeof req.body?.city === 'string' ? req.body.city.trim() : '';
-    const category = typeof req.body?.category === 'string' ? req.body.category.trim() : '';
-    const venueRaw = typeof req.body?.venue === 'string' ? req.body.venue.trim() : '';
-    const venue = venueRaw || 'Main Venue';
-    const ticketPrice = parseNonNegativePrice(req.body?.ticket_price);
-    const eventDateRaw = req.body?.event_date;
-    const totalCapacity = parsePositiveInt(req.body?.total_capacity);
+    await client.query('BEGIN');
 
-    if (!title) {
-      return res.status(400).json({ error: 'Event title is required.' });
-    }
-    if (!city) {
-      return res.status(400).json({ error: 'City is required.' });
-    }
-    if (!category) {
-      return res.status(400).json({ error: 'Category is required.' });
-    }
-    if (ticketPrice === null) {
-      return res.status(400).json({ error: 'ticket_price must be a non-negative number.' });
-    }
-    if (!eventDateRaw || Number.isNaN(Date.parse(eventDateRaw))) {
-      return res.status(400).json({ error: 'A valid event_date (ISO timestamp) is required.' });
-    }
-    if (!totalCapacity) {
-      return res.status(400).json({ error: 'total_capacity must be a positive integer.' });
-    }
-
-    const eventDate = new Date(eventDateRaw).toISOString();
-
-    const result = await pool.query(
+    const result = await client.query(
       `INSERT INTO events (
-         title, description, city, category, venue, ticket_price, event_date,
+         title, description, city, category, venue, layout_type, ticket_price, event_date,
          total_capacity, available_seats, created_by
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)
        RETURNING *`,
-      [title, description || null, city, category, venue, ticketPrice, eventDate, totalCapacity, req.user.id]
+      [
+        title,
+        description || null,
+        city,
+        category,
+        venue,
+        layoutType,
+        ticketPrice,
+        eventDate,
+        totalCapacity,
+        req.user.id,
+      ]
     );
 
     const created = result.rows[0];
+    await ensureEventSeats(client, created);
+    await client.query('COMMIT');
+
     return res.status(201).json({
       event: serializeEvent({ ...created, active_holds: 0, confirmed_bookings: 0 }),
     });
   } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Ignore rollback errors
+    }
     return next(err);
+  } finally {
+    client.release();
   }
 });
 

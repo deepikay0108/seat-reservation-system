@@ -3,6 +3,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  Grid3X3,
   IndianRupee,
   MapPin,
   Minus,
@@ -12,7 +13,7 @@ import {
 } from 'lucide-react';
 import { generateUuid } from '../api/client';
 
-export default function EventCard({ event, onHoldCreated, onNavigateBookings }) {
+export default function EventCard({ event, onHoldCreated, onOpenSeatMap, onNavigateBookings }) {
   const [seatsCount, setSeatsCount] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -46,7 +47,7 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
     submitIdempotencyKeyRef.current = null;
   };
 
-  const handleHoldSubmit = async (e) => {
+  const handleQuickHoldSubmit = async (e) => {
     e.preventDefault();
     if (loading) return;
 
@@ -71,23 +72,24 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
     }
   };
 
-  const estimatedTotal = Number((unitPrice * seatsCount).toFixed(2));
-
   return (
     <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg transition hover:border-slate-700">
       <div>
         <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300 border border-indigo-500/30">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-medium text-indigo-300 border border-indigo-500/30">
               {event.category}
             </span>
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 border border-slate-700">
+            <span className="inline-flex items-center rounded-full bg-slate-800/90 px-2 py-0.5 text-[10px] font-mono text-slate-300 border border-slate-700">
+              {event.layout_type || 'CONCERT'}
+            </span>
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-200 border border-slate-700">
               {unitPrice === 0 ? (
                 'Free'
               ) : (
                 <>
                   <IndianRupee className="w-3 h-3 text-emerald-400" />
-                  {unitPrice.toLocaleString('en-IN')}
+                  {unitPrice.toLocaleString('en-IN')}+
                 </>
               )}
             </span>
@@ -95,13 +97,13 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
 
           <span
             title="G5 Book Reconciliation: Available + Held + Booked = Total"
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border shrink-0 ${
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border shrink-0 ${
               isReconciled
                 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
                 : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-3 h-3" />
             {isReconciled ? 'Reconciled' : 'Mismatch'}
           </span>
         </div>
@@ -155,20 +157,20 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
         </div>
       </div>
 
-      <div className="mt-4 pt-3 border-t border-slate-800/80">
+      <div className="mt-4 pt-3 border-t border-slate-800/80 space-y-2.5">
         {error && (
-          <div className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {error}
           </div>
         )}
 
         {holdSuccess && (
-          <div className="mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
             <div className="flex items-center gap-1.5 font-medium">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>
-                Held {holdSuccess.seats_count} seat{holdSuccess.seats_count > 1 ? 's' : ''} for 2
-                minutes!
+                Held {holdSuccess.seats_count} seat{holdSuccess.seats_count > 1 ? 's' : ''}
+                {holdSuccess.seat_codes?.length ? ` (${holdSuccess.seat_codes.join(', ')})` : ''}!
               </span>
             </div>
             <button
@@ -181,22 +183,24 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
           </div>
         )}
 
-        {available > 0 && unitPrice > 0 && (
-          <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
-            <span>Estimated subtotal</span>
-            <span className="font-semibold text-slate-200">
-              ₹{estimatedTotal.toLocaleString('en-IN')}
-            </span>
-          </div>
-        )}
+        {/* Primary Visual Seat Map CTA */}
+        <button
+          type="button"
+          onClick={() => onOpenSeatMap(event)}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
+        >
+          <Grid3X3 className="w-4 h-4" />
+          {available === 0 ? 'View Seat Map (Sold Out)' : 'Select Seats on Map'}
+        </button>
 
-        <form onSubmit={handleHoldSubmit} className="flex items-center gap-2">
+        {/* Quick 1..N Hold option */}
+        <form onSubmit={handleQuickHoldSubmit} className="flex items-center gap-2">
           <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950">
             <button
               type="button"
               disabled={available === 0 || seatsCount <= 1 || loading}
               onClick={() => handleSeatChange(seatsCount - 1)}
-              className="p-2 text-slate-300 hover:text-white disabled:opacity-40"
+              className="p-1.5 text-slate-300 hover:text-white disabled:opacity-40"
               aria-label="Decrease seats"
             >
               <Minus className="w-3.5 h-3.5" />
@@ -208,14 +212,14 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
               value={seatsCount}
               disabled={available === 0 || loading}
               onChange={(e) => handleSeatChange(e.target.value)}
-              className="w-12 bg-transparent text-center text-sm font-medium text-white focus:outline-none"
+              className="w-10 bg-transparent text-center text-xs font-medium text-white focus:outline-none"
               aria-label="Seats count"
             />
             <button
               type="button"
               disabled={available === 0 || seatsCount >= available || loading}
               onClick={() => handleSeatChange(seatsCount + 1)}
-              className="p-2 text-slate-300 hover:text-white disabled:opacity-40"
+              className="p-1.5 text-slate-300 hover:text-white disabled:opacity-40"
               aria-label="Increase seats"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -225,10 +229,10 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
           <button
             type="submit"
             disabled={available === 0 || loading}
-            className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <Ticket className="w-4 h-4" />
-            {available === 0 ? 'Sold Out' : loading ? 'Holding...' : 'Hold Seats (2m)'}
+            <Ticket className="w-3.5 h-3.5" />
+            {available === 0 ? 'Sold Out' : loading ? 'Holding...' : 'Quick Hold (2m)'}
           </button>
         </form>
       </div>
