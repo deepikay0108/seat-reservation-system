@@ -12,9 +12,29 @@ const bookingsRoutes = require('./routes/bookings');
 const app = express();
 
 const corsOrigin = process.env.CORS_ORIGIN || '*';
+const allowedOrigins =
+  corsOrigin === '*'
+    ? null
+    : corsOrigin.split(',').map((o) => o.trim().replace(/\/+$/, ''));
+
 app.use(
   cors({
-    origin: corsOrigin === '*' ? true : corsOrigin.split(',').map((o) => o.trim()),
+    origin(origin, callback) {
+      if (!origin || allowedOrigins === null) {
+        return callback(null, true);
+      }
+      const normalized = origin.replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin not allowed: ${origin}`));
+    },
     credentials: true,
   })
 );
