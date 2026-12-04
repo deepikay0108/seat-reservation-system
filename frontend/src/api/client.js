@@ -3,6 +3,8 @@ const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000').repla
 const TOKEN_STORAGE_KEY = 'fsb_auth_token';
 const USER_STORAGE_KEY = 'fsb_auth_user';
 const IDEMPOTENCY_PREFIX = 'fsb_hold_idem_';
+const CANCEL_HOLD_IDEM_PREFIX = 'fsb_cancel_hold_idem_';
+const CANCEL_BOOKING_IDEM_PREFIX = 'fsb_cancel_booking_idem_';
 
 export class ApiError extends Error {
   constructor(message, status, data = null) {
@@ -37,7 +39,7 @@ export function clearAuthSession() {
   localStorage.removeItem(USER_STORAGE_KEY);
 }
 
-function generateUuid() {
+export function generateUuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -48,18 +50,21 @@ function generateUuid() {
   });
 }
 
-/**
- * Returns a persistent idempotency key for a given hold ID so retries of
- * the confirm request always send the exact same Idempotency-Key.
- */
-export function getHoldIdempotencyKey(holdId) {
-  const storageKey = `${IDEMPOTENCY_PREFIX}${holdId}`;
+function getOrCreateKey(storageKey) {
   let existing = localStorage.getItem(storageKey);
   if (!existing) {
     existing = generateUuid();
     localStorage.setItem(storageKey, existing);
   }
   return existing;
+}
+
+/**
+ * Returns a persistent idempotency key for a given hold ID so retries of
+ * the confirm request always send the exact same Idempotency-Key.
+ */
+export function getHoldIdempotencyKey(holdId) {
+  return getOrCreateKey(`${IDEMPOTENCY_PREFIX}${holdId}`);
 }
 
 export function clearHoldIdempotencyKey(holdId) {
@@ -124,30 +129,46 @@ export const api = {
     const qs = query.toString();
     return apiFetch(`/api/events${qs ? `?${qs}` : ''}`);
   },
+  seedEvents() {
+    return apiFetch('/api/events/seed', { method: 'POST' });
+  },
+  getReconciliation() {
+    return apiFetch('/api/events/reconciliation');
+  },
   createEvent(payload) {
     return apiFetch('/api/events', { method: 'POST', body: payload });
   },
-  createHold(eventId, seatsCount) {
+  createHold(eventId, seatsCount, idempotencyKey = null) {
+    const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
     return apiFetch('/api/holds', {
       method: 'POST',
+      headers,
       body: { event_id: eventId, seats_count: seatsCount },
     });
   },
-  confirmHold(holdId, explicitKey = null) {
+  confirmHold(holdId, explicitKey = null, paymentMethod = 'UPI') {
     const idempotencyKey = explicitKey || getHoldIdempotencyKey(holdId);
     return apiFetch(`/api/holds/${holdId}/confirm`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: { idempotency_key: idempotencyKey },
+      body: { idempotency_key: idempotencyKey, payment_method: paymentMethod },
     });
   },
   cancelHold(holdId) {
-    return apiFetch(`/api/holds/${holdId}/cancel`, { method: 'POST' });
+    const idempotencyKey = getOrCreateKey(`${CANCEL_HOLD_IDEM_PREFIX}${holdId}`);
+    return apiFetch(`/api/holds/${holdId}/cancel`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
   },
   getMyBookings() {
     return apiFetch('/api/my-bookings');
   },
   cancelBooking(bookingId) {
-    return apiFetch(`/api/bookings/${bookingId}/cancel`, { method: 'POST' });
+    const idempotencyKey = getOrCreateKey(`${CANCEL_BOOKING_IDEM_PREFIX}${bookingId}`);
+    return apiFetch(`/api/bookings/${bookingId}/cancel`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
   },
 };

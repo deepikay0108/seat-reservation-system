@@ -1,16 +1,29 @@
-import { useState } from 'react';
-import { Calendar, CheckCircle2, MapPin, Minus, Plus, ShieldCheck, Ticket } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  Building2,
+  Calendar,
+  CheckCircle2,
+  IndianRupee,
+  MapPin,
+  Minus,
+  Plus,
+  ShieldCheck,
+  Ticket,
+} from 'lucide-react';
+import { generateUuid } from '../api/client';
 
 export default function EventCard({ event, onHoldCreated, onNavigateBookings }) {
   const [seatsCount, setSeatsCount] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [holdSuccess, setHoldSuccess] = useState(null);
+  const submitIdempotencyKeyRef = useRef(null);
 
   const available = Number(event.available_seats);
   const total = Number(event.total_capacity);
   const activeHolds = Number(event.active_holds || 0);
   const confirmedBookings = Number(event.confirmed_bookings || 0);
+  const unitPrice = Number(event.ticket_price || 0);
   const isReconciled = available + activeHolds + confirmedBookings === total;
 
   const pctAvailable = total > 0 ? Math.round((available / total) * 100) : 0;
@@ -30,42 +43,66 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
     }
     const maxAllowed = Math.max(1, available);
     setSeatsCount(Math.min(maxAllowed, Math.max(1, parsed)));
+    submitIdempotencyKeyRef.current = null;
   };
 
   const handleHoldSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
+
     setError('');
     setHoldSuccess(null);
     setLoading(true);
 
+    if (!submitIdempotencyKeyRef.current) {
+      submitIdempotencyKeyRef.current = generateUuid();
+    }
+
     try {
-      const result = await onHoldCreated(event.id, seatsCount);
+      const result = await onHoldCreated(event.id, seatsCount, submitIdempotencyKeyRef.current);
       setHoldSuccess(result.hold);
       setSeatsCount(1);
+      submitIdempotencyKeyRef.current = null;
     } catch (err) {
       setError(err.message || 'Could not place hold.');
+      submitIdempotencyKeyRef.current = null;
     } finally {
       setLoading(false);
     }
   };
 
+  const estimatedTotal = Number((unitPrice * seatsCount).toFixed(2));
+
   return (
     <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg transition hover:border-slate-700">
       <div>
-        <div className="flex items-start justify-between gap-3">
-          <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300 border border-indigo-500/30">
-            {event.category}
-          </span>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300 border border-indigo-500/30">
+              {event.category}
+            </span>
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 border border-slate-700">
+              {unitPrice === 0 ? (
+                'Free'
+              ) : (
+                <>
+                  <IndianRupee className="w-3 h-3 text-emerald-400" />
+                  {unitPrice.toLocaleString('en-IN')}
+                </>
+              )}
+            </span>
+          </div>
+
           <span
             title="G5 Book Reconciliation: Available + Held + Booked = Total"
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border shrink-0 ${
               isReconciled
                 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
                 : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            {isReconciled ? 'Books Reconciled' : 'Mismatch'}
+            {isReconciled ? 'Reconciled' : 'Mismatch'}
           </span>
         </div>
 
@@ -76,11 +113,17 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
 
         <div className="mt-4 space-y-1.5 text-xs text-slate-300">
           <div className="flex items-center gap-2">
-            <MapPin className="w-3.5 h-3.5 text-slate-400" />
+            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>{event.city}</span>
           </div>
+          {event.venue && (
+            <div className="flex items-center gap-2">
+              <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="truncate">{event.venue}</span>
+            </div>
+          )}
           <div className="flex items-center gap-2">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>{formattedDate}</span>
           </div>
         </div>
@@ -133,8 +176,17 @@ export default function EventCard({ event, onHoldCreated, onNavigateBookings }) 
               onClick={onNavigateBookings}
               className="mt-1.5 text-emerald-300 underline hover:text-emerald-200 font-medium"
             >
-              Confirm in My Bookings →
+              Pay & Confirm in My Bookings →
             </button>
+          </div>
+        )}
+
+        {available > 0 && unitPrice > 0 && (
+          <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
+            <span>Estimated subtotal</span>
+            <span className="font-semibold text-slate-200">
+              ₹{estimatedTotal.toLocaleString('en-IN')}
+            </span>
           </div>
         )}
 

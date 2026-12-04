@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS events (
   description TEXT,
   city VARCHAR(120) NOT NULL,
   category VARCHAR(120) NOT NULL,
+  venue VARCHAR(255) NOT NULL DEFAULT 'Main Venue',
+  ticket_price NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (ticket_price >= 0),
   event_date TIMESTAMPTZ NOT NULL,
   total_capacity INT NOT NULL CHECK (total_capacity > 0),
   available_seats INT NOT NULL CHECK (available_seats >= 0 AND available_seats <= total_capacity),
@@ -36,9 +38,35 @@ CREATE TABLE IF NOT EXISTS bookings (
   user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   seats_count INT NOT NULL CHECK (seats_count > 0),
   idempotency_key VARCHAR(255) UNIQUE NOT NULL,
+  payment_method VARCHAR(40) NOT NULL DEFAULT 'UPI',
+  payment_status VARCHAR(30) NOT NULL DEFAULT 'PAID',
+  unit_price NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  booking_ref VARCHAR(64),
   status VARCHAR(20) NOT NULL CHECK (status IN ('CONFIRMED', 'CANCELLED')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS idempotency_records (
+  id SERIAL PRIMARY KEY,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  scope VARCHAR(64) NOT NULL,
+  idempotency_key VARCHAR(255) NOT NULL,
+  status_code INT NOT NULL,
+  response_body JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, scope, idempotency_key)
+);
+
+-- Additive idempotent migrations for existing databases
+ALTER TABLE events ADD COLUMN IF NOT EXISTS venue VARCHAR(255) NOT NULL DEFAULT 'Main Venue';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS ticket_price NUMERIC(10, 2) NOT NULL DEFAULT 0;
+
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_method VARCHAR(40) NOT NULL DEFAULT 'UPI';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_status VARCHAR(30) NOT NULL DEFAULT 'PAID';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS unit_price NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS booking_ref VARCHAR(64);
 
 CREATE INDEX IF NOT EXISTS idx_holds_active_expires
   ON holds (status, expires_at)

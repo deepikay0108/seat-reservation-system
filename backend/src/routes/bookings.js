@@ -2,6 +2,11 @@ const express = require('express');
 const { pool } = require('../config/db');
 const { authenticate } = require('../middleware/auth');
 const { releaseExpiredHolds } = require('../services/holdExpiry');
+const {
+  extractIdempotencyKey,
+  lockAndFindIdempotentResponse,
+  saveIdempotentResponse,
+} = require('../services/idempotency');
 
 const router = express.Router();
 
@@ -33,6 +38,8 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          e.title AS event_title,
          e.city AS event_city,
          e.category AS event_category,
+         e.venue AS event_venue,
+         e.ticket_price AS event_ticket_price,
          e.event_date AS event_date,
          e.total_capacity,
          e.available_seats
@@ -51,11 +58,17 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          b.user_id,
          b.seats_count,
          b.idempotency_key,
+         b.payment_method,
+         b.payment_status,
+         b.unit_price,
+         b.total_amount,
+         b.booking_ref,
          b.status,
          b.created_at,
          e.title AS event_title,
          e.city AS event_city,
          e.category AS event_category,
+         e.venue AS event_venue,
          e.event_date AS event_date,
          e.total_capacity,
          e.available_seats
@@ -67,25 +80,53 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
     );
 
     return res.status(200).json({
-      holds: holdsResult.rows,
-      bookings: bookingsResult.rows,
+      holds: holdsResult.rows.map((h) => ({
+        ...h,
+        event_ticket_price: Number(h.event_ticket_price || 0),
+      })),
+      bookings: bookingsResult.rows.map((b) => ({
+        ...b,
+        unit_price: Number(b.unit_price || 0),
+        total_amount: Number(b.total_amount || 0),
+      })),
     });
   } catch (err) {
     return next(err);
   }
 });
 
-// POST /api/bookings/:id/cancel - Owner-Only Booking Cancellation (G4 & G5)
+// POST /api/bookings/:id/cancel - Owner-Only Booking Cancellation (G4 & G5) with optional Idempotency-Key (G3)
 router.post('/bookings/:id/cancel', authenticate, async (req, res, next) => {
   const bookingId = parsePositiveInt(req.params.id);
   if (!bookingId) {
     return res.status(400).json({ error: 'Invalid booking ID.' });
   }
 
+  const { key: idempotencyKey, error: idemError } = extractIdempotencyKey(req);
+  if (idemError) {
+    return res.status(400).json({ error: idemError });
+  }
+
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
+
+    if (idempotencyKey) {
+      const cached = await lockAndFindIdempotentResponse(
+        client,
+        req.user.id,
+        `cancel_booking:${bookingId}`,
+        idempotencyKey
+      );
+      if (cached) {
+        await client.query('ROLLBACK');
+        return res.status(200).json({
+          ...cached.responseBody,
+          idempotent_replay: true,
+        });
+      }
+    }
 
     const bookingResult = await client.query(
       'SELECT * FROM bookings WHERE id = $1 FOR UPDATE',
@@ -125,12 +166,30 @@ router.post('/bookings/:id/cancel', authenticate, async (req, res, next) => {
       [booking.seats_count, booking.event_id]
     );
 
-    await client.query('COMMIT');
-
-    return res.status(200).json({
-      booking: updatedBookingResult.rows[0],
+    const updated = updatedBookingResult.rows[0];
+    const payload = {
+      booking: {
+        ...updated,
+        unit_price: Number(updated.unit_price || 0),
+        total_amount: Number(updated.total_amount || 0),
+      },
       available_seats: updatedEventResult.rows[0].available_seats,
-    });
+      idempotent_replay: false,
+    };
+
+    if (idempotencyKey) {
+      await saveIdempotentResponse(
+        client,
+        req.user.id,
+        `cancel_booking:${bookingId}`,
+        idempotencyKey,
+        200,
+        payload
+      );
+    }
+
+    await client.query('COMMIT');
+    return res.status(200).json(payload);
   } catch (err) {
     try {
       await client.query('ROLLBACK');

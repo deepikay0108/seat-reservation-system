@@ -1,24 +1,48 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Building2,
   Calendar,
   CheckCircle2,
+  CreditCard,
+  Landmark,
   MapPin,
   QrCode,
+  Receipt,
   RefreshCw,
   RotateCw,
+  Smartphone,
   Ticket,
+  X,
   XCircle,
 } from 'lucide-react';
 import { api, getHoldIdempotencyKey } from '../api/client';
 import HoldTimer from '../components/HoldTimer';
 
-const STATUS_BADGE = {
-  ACTIVE: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-  CONFIRMED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  EXPIRED: 'bg-slate-700/40 text-slate-400 border-slate-700',
-  CANCELLED: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+const STATUS_DISPLAY = {
+  ACTIVE: {
+    label: 'Held',
+    classes: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+  },
+  CONFIRMED: {
+    label: 'Confirmed',
+    classes: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  },
+  EXPIRED: {
+    label: 'Expired',
+    classes: 'bg-slate-700/40 text-slate-400 border-slate-700',
+  },
+  CANCELLED: {
+    label: 'Cancelled',
+    classes: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+  },
 };
+
+const PAYMENT_OPTIONS = [
+  { id: 'UPI', label: 'UPI', subtitle: 'GPay, PhonePe, BHIM', icon: Smartphone },
+  { id: 'Card', label: 'Card', subtitle: 'Visa, Mastercard, RuPay', icon: CreditCard },
+  { id: 'NetBanking', label: 'NetBanking', subtitle: 'HDFC, ICICI, SBI & more', icon: Landmark },
+];
 
 export default function MyBookingsPage({ onHoldChanged }) {
   const [holds, setHolds] = useState([]);
@@ -27,6 +51,8 @@ export default function MyBookingsPage({ onHoldChanged }) {
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [checkoutHold, setCheckoutHold] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState('UPI');
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -52,21 +78,23 @@ export default function MyBookingsPage({ onHoldChanged }) {
     loadData(false);
   }, [loadData]);
 
-  const handleConfirmHold = async (holdId) => {
+  const handleConfirmWithPayment = async (hold, selectedMethod) => {
     setError('');
     setFeedback(null);
-    setBusyId(`hold-confirm-${holdId}`);
+    setBusyId(`hold-confirm-${hold.id}`);
     try {
-      const key = getHoldIdempotencyKey(holdId);
-      const res = await api.confirmHold(holdId, key);
+      const key = getHoldIdempotencyKey(hold.id);
+      const res = await api.confirmHold(hold.id, key, selectedMethod);
+      const ref = res.booking.booking_ref || `#BK-${String(res.booking.id).padStart(4, '0')}`;
       setFeedback({
         type: 'success',
         message: res.idempotent_replay
-          ? `Idempotent replay: Booking #${res.booking.id} already existed for key ${key.slice(0, 8)}...`
-          : `Confirmed Booking #${res.booking.id} (${res.booking.seats_count} seat${
-              res.booking.seats_count > 1 ? 's' : ''
-            }).`,
+          ? `Idempotent replay: Receipt ${ref} already existed for key ${key.slice(0, 8)}...`
+          : `Payment verified via ${res.booking.payment_method}! Confirmed ${ref} (₹${Number(
+              res.booking.total_amount || 0
+            ).toLocaleString('en-IN')}) for ${res.booking.seats_count} seat(s).`,
       });
+      setCheckoutHold(null);
       await loadData(true);
     } catch (err) {
       setError(err.message || 'Could not confirm hold.');
@@ -83,8 +111,11 @@ export default function MyBookingsPage({ onHoldChanged }) {
       const res = await api.cancelHold(holdId);
       setFeedback({
         type: 'info',
-        message: `Hold #${holdId} cancelled. ${res.hold.seats_count} seat(s) returned to inventory.`,
+        message: `Hold #${holdId} released. ${res.hold.seats_count} seat(s) returned to inventory.`,
       });
+      if (checkoutHold?.id === holdId) {
+        setCheckoutHold(null);
+      }
       await loadData(true);
     } catch (err) {
       setError(err.message || 'Could not cancel hold.');
@@ -98,14 +129,22 @@ export default function MyBookingsPage({ onHoldChanged }) {
     setFeedback(null);
     setBusyId(`retry-${booking.id}`);
     try {
-      const res = await api.confirmHold(booking.hold_id, booking.idempotency_key);
+      const res = await api.confirmHold(
+        booking.hold_id,
+        booking.idempotency_key,
+        booking.payment_method || 'UPI'
+      );
+      const ref = res.booking.booking_ref || `#BK-${String(res.booking.id).padStart(4, '0')}`;
       setFeedback({
         type: 'success',
         message: `Idempotent Retry Verified (HTTP 200, idempotent_replay: ${String(
           res.idempotent_replay
-        )}): Reused Idempotency-Key "${booking.idempotency_key.slice(0, 12)}..." and returned existing Booking #${
-          res.booking.id
-        } without creating a duplicate.`,
+        )}): Reused Idempotency-Key "${booking.idempotency_key.slice(
+          0,
+          12
+        )}..." and returned existing receipt ${ref} (₹${Number(
+          res.booking.total_amount || 0
+        ).toLocaleString('en-IN')}) with zero duplicate charge.`,
       });
     } catch (err) {
       setError(err.message || 'Idempotent retry failed.');
@@ -141,7 +180,7 @@ export default function MyBookingsPage({ onHoldChanged }) {
         <div>
           <h1 className="text-2xl font-bold text-white">My Holds & Bookings</h1>
           <p className="text-sm text-slate-400">
-            Confirm active holds before their 2-minute TTL expires, or test idempotent retries.
+            Complete simulated payment before your 2-minute TTL expires, or test idempotent retries.
           </p>
         </div>
 
@@ -199,6 +238,10 @@ export default function MyBookingsPage({ onHoldChanged }) {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {activeHolds.map((hold) => {
                   const idemKey = getHoldIdempotencyKey(hold.id);
+                  const unitPrice = Number(hold.event_ticket_price || 0);
+                  const subtotal = Number((unitPrice * hold.seats_count).toFixed(2));
+                  const statusMeta = STATUS_DISPLAY[hold.status] || STATUS_DISPLAY.ACTIVE;
+
                   return (
                     <div
                       key={hold.id}
@@ -206,14 +249,33 @@ export default function MyBookingsPage({ onHoldChanged }) {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <span className="text-xs font-mono text-slate-400">HOLD #{hold.id}</span>
-                          <h3 className="text-base font-semibold text-white">{hold.event_title}</h3>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono text-slate-400">HOLD #{hold.id}</span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.classes}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                          <h3 className="mt-1 text-base font-semibold text-white">
+                            {hold.event_title}
+                          </h3>
                           <p className="text-xs text-slate-400">
-                            {hold.event_city} • {hold.seats_count} seat
-                            {hold.seats_count > 1 ? 's' : ''}
+                            {hold.event_city}
+                            {hold.event_venue ? ` • ${hold.event_venue}` : ''} • {hold.seats_count}{' '}
+                            seat{hold.seats_count > 1 ? 's' : ''}
                           </p>
                         </div>
                         <HoldTimer expiresAt={hold.expires_at} onExpire={() => loadData(true)} />
+                      </div>
+
+                      <div className="flex items-center justify-between rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 text-xs">
+                        <span className="text-slate-400">
+                          {hold.seats_count} × ₹{unitPrice.toLocaleString('en-IN')}
+                        </span>
+                        <span className="font-semibold text-white">
+                          Payable: ₹{subtotal.toLocaleString('en-IN')}
+                        </span>
                       </div>
 
                       <div className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-[11px] text-slate-400 font-mono truncate">
@@ -224,13 +286,14 @@ export default function MyBookingsPage({ onHoldChanged }) {
                         <button
                           type="button"
                           disabled={busyId === `hold-confirm-${hold.id}`}
-                          onClick={() => handleConfirmHold(hold.id)}
+                          onClick={() => {
+                            setPaymentMethod('UPI');
+                            setCheckoutHold(hold);
+                          }}
                           className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
-                          {busyId === `hold-confirm-${hold.id}`
-                            ? 'Confirming...'
-                            : 'Confirm Booking'}
+                          <CreditCard className="w-4 h-4" />
+                          Confirm & Pay
                         </button>
 
                         <button
@@ -240,7 +303,7 @@ export default function MyBookingsPage({ onHoldChanged }) {
                           className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-sm font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
                         >
                           <XCircle className="w-4 h-4" />
-                          Cancel Hold
+                          Release / Cancel
                         </button>
                       </div>
                     </div>
@@ -250,10 +313,10 @@ export default function MyBookingsPage({ onHoldChanged }) {
             )}
           </section>
 
-          {/* Bookings / Digital Ticket Passes */}
+          {/* Bookings / Confirmation Receipts */}
           <section className="space-y-3">
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              Confirmed & Past Tickets
+              Confirmation Receipts & Tickets
               <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
                 {bookings.length}
               </span>
@@ -267,6 +330,11 @@ export default function MyBookingsPage({ onHoldChanged }) {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {bookings.map((b) => {
                   const isConfirmed = b.status === 'CONFIRMED';
+                  const statusMeta = STATUS_DISPLAY[b.status] || STATUS_DISPLAY.EXPIRED;
+                  const refCode = b.booking_ref || `FSB-${String(b.id).padStart(4, '0')}`;
+                  const totalAmount = Number(b.total_amount || 0);
+                  const unitPrice = Number(b.unit_price || 0);
+
                   return (
                     <div
                       key={b.id}
@@ -278,23 +346,24 @@ export default function MyBookingsPage({ onHoldChanged }) {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-300">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-200">
                               <Ticket className="w-3.5 h-3.5 text-emerald-400" />
-                              PASS #BK-{String(b.id).padStart(4, '0')}
+                              {refCode}
                             </span>
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                STATUS_BADGE[b.status] || STATUS_BADGE.EXPIRED
-                              }`}
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.classes}`}
                             >
-                              {b.status}
+                              {statusMeta.label}
+                            </span>
+                            <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                              {b.payment_status || 'PAID'} • {b.payment_method || 'UPI'}
                             </span>
                           </div>
                           <h3 className="mt-2 text-lg font-bold text-white">{b.event_title}</h3>
                         </div>
 
-                        <div className="flex flex-col items-center rounded-xl border border-slate-800 bg-slate-950/90 px-3 py-2 text-center">
+                        <div className="flex flex-col items-center rounded-xl border border-slate-800 bg-slate-950/90 px-3 py-2 text-center shrink-0">
                           <QrCode className="w-6 h-6 text-slate-300" />
                           <span className="mt-1 text-xs font-bold text-white">
                             {b.seats_count} {b.seats_count === 1 ? 'SEAT' : 'SEATS'}
@@ -302,11 +371,17 @@ export default function MyBookingsPage({ onHoldChanged }) {
                         </div>
                       </div>
 
-                      <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-300">
+                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-300">
                         <span className="inline-flex items-center gap-1.5">
                           <MapPin className="w-3.5 h-3.5 text-slate-400" />
                           {b.event_city}
                         </span>
+                        {b.event_venue && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                            {b.event_venue}
+                          </span>
+                        )}
                         <span className="inline-flex items-center gap-1.5">
                           <Calendar className="w-3.5 h-3.5 text-slate-400" />
                           {new Date(b.event_date).toLocaleString(undefined, {
@@ -316,8 +391,20 @@ export default function MyBookingsPage({ onHoldChanged }) {
                         </span>
                       </div>
 
-                      <div className="mt-3 rounded-lg bg-slate-950/80 border border-slate-800 px-3 py-2 text-[11px] font-mono text-slate-400 truncate">
-                        Idempotency-Key: <span className="text-slate-200">{b.idempotency_key}</span>
+                      <div className="mt-3 rounded-xl bg-slate-950/80 border border-slate-800 p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between text-slate-400">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Receipt className="w-3.5 h-3.5" />
+                            Amount Breakdown ({b.seats_count} × ₹{unitPrice.toLocaleString('en-IN')})
+                          </span>
+                          <span className="font-semibold text-emerald-300">
+                            ₹{totalAmount.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 truncate">
+                          Idempotency-Key:{' '}
+                          <span className="text-slate-200">{b.idempotency_key}</span>
+                        </div>
                       </div>
 
                       {isConfirmed && (
@@ -372,31 +459,158 @@ export default function MyBookingsPage({ onHoldChanged }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 text-slate-300">
-                    {historicalHolds.map((h) => (
-                      <tr key={h.id}>
-                        <td className="px-4 py-3 font-mono">#{h.id}</td>
-                        <td className="px-4 py-3 font-medium text-white">{h.event_title}</td>
-                        <td className="px-4 py-3">{h.seats_count}</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                              STATUS_BADGE[h.status] || STATUS_BADGE.EXPIRED
-                            }`}
-                          >
-                            {h.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-400">
-                          {new Date(h.created_at).toLocaleString()}
-                        </td>
-                      </tr>
-                    ))}
+                    {historicalHolds.map((h) => {
+                      const statusMeta = STATUS_DISPLAY[h.status] || STATUS_DISPLAY.EXPIRED;
+                      return (
+                        <tr key={h.id}>
+                          <td className="px-4 py-3 font-mono">#{h.id}</td>
+                          <td className="px-4 py-3 font-medium text-white">{h.event_title}</td>
+                          <td className="px-4 py-3">{h.seats_count}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusMeta.classes}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-400">
+                            {new Date(h.created_at).toLocaleString()}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </section>
           )}
         </>
+      )}
+
+      {/* Simulated Payment & Idempotent Confirmation Modal */}
+      {checkoutHold && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-800 pb-4">
+              <div>
+                <h2 className="text-lg font-semibold text-white">Simulated Payment & Confirm</h2>
+                <p className="text-xs text-slate-400">
+                  Protected by Idempotency-Key so retries never double-charge.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckoutHold(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-white">{checkoutHold.event_title}</p>
+                <p className="text-xs text-slate-400">
+                  {checkoutHold.seats_count} seat{checkoutHold.seats_count > 1 ? 's' : ''} •{' '}
+                  {checkoutHold.event_city}
+                </p>
+              </div>
+              <HoldTimer
+                expiresAt={checkoutHold.expires_at}
+                onExpire={() => {
+                  setCheckoutHold(null);
+                  loadData(true);
+                }}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-slate-300">Select Payment Method</p>
+              <div className="grid grid-cols-3 gap-2">
+                {PAYMENT_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = paymentMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      className={`rounded-xl border p-3 text-left transition ${
+                        active
+                          ? 'border-indigo-500 bg-indigo-500/15 text-white'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 mb-1.5 ${active ? 'text-indigo-400' : 'text-slate-500'}`}
+                      />
+                      <span className="block text-xs font-semibold">{opt.label}</span>
+                      <span className="block text-[10px] text-slate-400 mt-0.5 leading-tight">
+                        {opt.subtitle}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5 text-xs space-y-2">
+              <div className="flex justify-between text-slate-400">
+                <span>
+                  Tickets ({checkoutHold.seats_count} × ₹
+                  {Number(checkoutHold.event_ticket_price || 0).toLocaleString('en-IN')})
+                </span>
+                <span>
+                  ₹
+                  {(
+                    Number(checkoutHold.event_ticket_price || 0) * checkoutHold.seats_count
+                  ).toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>Platform Fee</span>
+                <span className="text-emerald-400">₹0 (Waived)</span>
+              </div>
+              <div className="border-t border-slate-800 pt-2 flex justify-between text-sm font-bold text-white">
+                <span>Total Payable</span>
+                <span>
+                  ₹
+                  {(
+                    Number(checkoutHold.event_ticket_price || 0) * checkoutHold.seats_count
+                  ).toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-slate-950 border border-slate-800 px-3 py-2 text-[11px] font-mono text-slate-400 truncate">
+              Idempotency-Key:{' '}
+              <span className="text-slate-200">{getHoldIdempotencyKey(checkoutHold.id)}</span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCheckoutHold(null)}
+                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={busyId === `hold-confirm-${checkoutHold.id}`}
+                onClick={() => handleConfirmWithPayment(checkoutHold, paymentMethod)}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {busyId === `hold-confirm-${checkoutHold.id}`
+                  ? 'Processing...'
+                  : `Pay ₹${(
+                      Number(checkoutHold.event_ticket_price || 0) * checkoutHold.seats_count
+                    ).toLocaleString('en-IN')} & Confirm`}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
