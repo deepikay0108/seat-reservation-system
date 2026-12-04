@@ -1,0 +1,20 @@
+{
+  "name": "event-seat-booking-backend",
+  "version": "1.0.0",
+  "description": "Limited-capacity event ticket booking backend with PostgreSQL concurrency guarantees",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node tests/concurrency.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1"
+  }
+}
