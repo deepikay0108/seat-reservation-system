@@ -6,7 +6,17 @@ import CreateEventModal from '../components/CreateEventModal';
 import SeatMapModal from '../components/SeatMapModal';
 
 const DEFAULT_CITIES = ['Hyderabad', 'Bangalore', 'Mumbai', 'Delhi NCR', 'Chennai'];
-const DEFAULT_CATEGORIES = ['Music', 'Arts', 'Comedy', 'Tech', 'Sports', 'Workshops', 'Bus/Travel'];
+const DEFAULT_CATEGORIES = [
+  'Tech',
+  'Civic Tech',
+  'Meetup',
+  'Workshops',
+  'Music',
+  'Arts',
+  'Comedy',
+  'Sports',
+  'Bus/Travel',
+];
 
 export default function EventsPage({
   initialSelectedEvent = null,
@@ -122,8 +132,8 @@ export default function EventsPage({
       const res = await api.seedEvents();
       setBanner(
         res.inserted_count > 0
-          ? `Loaded ${res.inserted_count} sample event(s) across Hyderabad, Bangalore & Mumbai.`
-          : 'Sample events are already loaded.'
+          ? `Seeded ${res.inserted_count} project event(s) with dedicated posters across Hyderabad, Bangalore & Mumbai.`
+          : 'All project sample events are already loaded.'
       );
       await fetchEvents(true);
     } catch (err) {
@@ -181,7 +191,7 @@ export default function EventsPage({
             className="inline-flex items-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3.5 py-2 text-sm font-medium text-indigo-300 hover:bg-indigo-500/20 disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" />
-            {seeding ? 'Loading...' : 'Load Sample Events'}
+            {seeding ? 'Seeding...' : 'Seed Project Events'}
           </button>
 
           <button
@@ -320,7 +330,7 @@ export default function EventsPage({
               className="inline-flex items-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-4 py-2 text-sm font-medium text-indigo-300 hover:bg-indigo-500/20"
             >
               <Sparkles className="w-4 h-4" />
-              Load Sample Events
+              Seed Project Events
             </button>
             <button
               type="button"

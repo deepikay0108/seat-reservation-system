@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="ceBg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#170f2e"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0c192c"/>
+    </linearGradient>
+    <radialGradient id="ceGlow" cx="0.5" cy="0.45" r="0.5">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#ceBg)"/>
+  <rect width="800" height="450" fill="url(#ceGlow)"/>
+  <ellipse cx="400" cy="235" rx="220" ry="110" stroke="#7e22ce" stroke-opacity="0.4" stroke-width="1.5"/>
+  <ellipse cx="400" cy="235" rx="150" ry="72" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+  <path d="M295 255 h210 a46 46 0 0 0 6-91 a68 68 0 0 0 -131 -18 a52 52 0 0 0 -85 45 a40 40 0 0 0 0 64 Z" fill="#1e1b4b" fill-opacity="0.85" stroke="#c084fc" stroke-width="3"/>
+  <g stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round">
+    <path d="M355 215 l-22 18 l22 18"/>
+    <path d="M445 215 l22 18 l-22 18"/>
+    <line x1="412" y1="208" x2="388" y2="258"/>
+  </g>
+  <g fill="#0f172a" stroke="#38bdf8" stroke-width="2">
+    <rect x="160" y="325" width="120" height="44" rx="10"/>
+    <rect x="340" y="325" width="120" height="44" rx="10"/>
+    <rect x="520" y="325" width="120" height="44" rx="10"/>
+  </g>
+  <g fill="#bae6fd" font-family="monospace" font-size="12" text-anchor="middle">
+    <text x="220" y="352">EDGE CDN</text>
+    <text x="400" y="352">API PODS</text>
+    <text x="580" y="352">POSTGRES</text>
+  </g>
+  <rect x="44" y="38" width="215" height="30" rx="15" fill="#4c1d95" fill-opacity="0.7" stroke="#c084fc"/>
+  <text x="151" y="57" fill="#e9d5ff" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="1.5">CLOUD &amp; EDGE INTENSIVE</text>
+</svg>

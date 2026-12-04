@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
+import { POSTER_OPTIONS } from '../utils/eventPosters';
 
-const CATEGORIES = ['Music', 'Arts', 'Comedy', 'Tech', 'Sports', 'Workshops', 'Bus/Travel'];
+const CATEGORIES = [
+  'Tech',
+  'Civic Tech',
+  'Meetup',
+  'Workshops',
+  'Music',
+  'Arts',
+  'Comedy',
+  'Sports',
+  'Bus/Travel',
+];
 const SUGGESTED_CITIES = ['Hyderabad', 'Bangalore', 'Mumbai', 'Delhi NCR', 'Chennai', 'Pune'];
 const LAYOUTS = [
   { value: 'CONCERT', label: 'Concert / Auditorium (VIP, Premium, Standard)' },
@@ -13,8 +24,10 @@ export default function CreateEventModal({ isOpen, onClose, onCreate }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('Hyderabad');
-  const [category, setCategory] = useState('Music');
+  const [category, setCategory] = useState('Tech');
   const [layoutType, setLayoutType] = useState('CONCERT');
+  const [posterKey, setPosterKey] = useState('distributed-systems');
+  const [imageUrl, setImageUrl] = useState('');
   const [venue, setVenue] = useState('');
   const [ticketPrice, setTicketPrice] = useState('499');
   const [eventDate, setEventDate] = useState(() => {
@@ -30,10 +43,25 @@ export default function CreateEventModal({ isOpen, onClose, onCreate }) {
 
   const handleCategoryChange = (nextCat) => {
     setCategory(nextCat);
-    if (nextCat === 'Bus/Travel') setLayoutType('BUS');
-    else if (nextCat === 'Workshops' || nextCat === 'Tech' || nextCat === 'Arts')
+    if (nextCat === 'Bus/Travel') {
+      setLayoutType('BUS');
+      setPosterKey('tech-shuttle');
+    } else if (nextCat === 'Workshops') {
       setLayoutType('WORKSHOP');
-    else setLayoutType('CONCERT');
+      setPosterKey('cloud-edge');
+    } else if (nextCat === 'Civic Tech') {
+      setLayoutType('CONCERT');
+      setPosterKey('civic-hackathon');
+    } else if (nextCat === 'Meetup') {
+      setLayoutType('CONCERT');
+      setPosterKey('indie-meetup');
+    } else if (nextCat === 'Tech') {
+      setLayoutType('CONCERT');
+      setPosterKey('distributed-systems');
+    } else {
+      setLayoutType('CONCERT');
+      setPosterKey('live-stage');
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -60,6 +88,8 @@ export default function CreateEventModal({ isOpen, onClose, onCreate }) {
         city: city.trim(),
         category,
         layout_type: layoutType,
+        poster_key: posterKey,
+        image_url: imageUrl.trim() || null,
         venue: venue.trim() || 'Main Venue',
         ticket_price: Number(price.toFixed(2)),
         event_date: new Date(eventDate).toISOString(),
@@ -68,6 +98,7 @@ export default function CreateEventModal({ isOpen, onClose, onCreate }) {
       setTitle('');
       setDescription('');
       setVenue('');
+      setImageUrl('');
       setTicketPrice('499');
       setTotalCapacity('40');
       onClose();
@@ -178,6 +209,47 @@ export default function CreateEventModal({ isOpen, onClose, onCreate }) {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              Poster Artwork Preset
+            </label>
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+              {POSTER_OPTIONS.map((opt) => {
+                const selected = posterKey === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setPosterKey(opt.key)}
+                    className={`overflow-hidden rounded-lg border text-left transition ${
+                      selected
+                        ? 'border-indigo-400 ring-2 ring-indigo-500/40'
+                        : 'border-slate-700 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img src={opt.src} alt={opt.label} className="h-12 w-full object-cover" />
+                    <span className="block truncate bg-slate-950 px-1.5 py-1 text-[10px] font-medium text-slate-200">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1">
+              Custom Poster URL (Optional)
+            </label>
+            <input
+              type="url"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="https://... (falls back automatically to selected preset if unreachable)"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
           </div>
 
           <div>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" fill="none">
+  <defs>
+    <linearGradient id="isBg" x1="0" y1="0" x2="800" y2="450" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1f0a16"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <radialGradient id="isGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="450" fill="url(#isBg)"/>
+  <rect width="800" height="450" fill="url(#isGlow)"/>
+  <circle cx="400" cy="235" r="140" stroke="#fb7185" stroke-opacity="0.3" stroke-width="1.5"/>
+  <circle cx="400" cy="235" r="95" stroke="#fb7185" stroke-opacity="0.5" stroke-width="1.5"/>
+  <circle cx="400" cy="235" r="48" stroke="#34d399" stroke-opacity="0.7" stroke-width="2"/>
+  <path d="M90 250 H245 L275 185 L315 305 L355 150 L395 270 L435 210 L470 250 H710" stroke="#fda4af" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <rect x="260" y="340" width="280" height="36" rx="10" fill="#0f172a" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="400" y="363" fill="#fecdd3" font-family="monospace" font-size="13" text-anchor="middle">P99 LATENCY • LOCK CONTENTION</text>
+  <rect x="44" y="38" width="215" height="30" rx="15" fill="#881337" fill-opacity="0.75" stroke="#fb7185"/>
+  <text x="151" y="57" fill="#ffe4e6" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="1.5">INCIDENT WAR-ROOM</text>
+</svg>

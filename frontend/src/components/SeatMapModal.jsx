@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, generateUuid } from '../api/client';
+import EventPoster from './EventPoster';
 
 const TIER_STYLES = {
   VIP: 'text-amber-300 border-amber-500/30 bg-amber-500/10',
@@ -188,25 +189,33 @@ export default function SeatMapModal({ event, isOpen, onClose, onHoldSuccess, on
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3 sm:p-4">
       <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
-        {/* Header */}
+        {/* Header with Event Poster */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300">
-                {layoutType} LAYOUT
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                <ShieldCheck className="w-3 h-3" />
-                {liveEvent?.available_seats ?? event.available_seats} /{' '}
-                {liveEvent?.total_capacity ?? event.total_capacity} available
-              </span>
+          <div className="flex items-start gap-4 min-w-0">
+            <div className="hidden sm:block h-20 w-32 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+              <EventPoster event={liveEvent || event} className="h-full w-full object-cover" />
             </div>
-            <h2 className="mt-1.5 text-lg font-bold text-white">{event.title}</h2>
-            <p className="text-xs text-slate-400 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5" />
-              {event.city}
-              {event.venue ? ` • ${event.venue}` : ''}
-            </p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300">
+                  {layoutType} LAYOUT
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                  <ShieldCheck className="w-3 h-3" />
+                  {liveEvent?.available_seats ?? event.available_seats} /{' '}
+                  {liveEvent?.total_capacity ?? event.total_capacity} available
+                </span>
+                <span className="rounded-full bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  2-min TTL Hold
+                </span>
+              </div>
+              <h2 className="mt-1.5 text-lg font-bold text-white truncate">{event.title}</h2>
+              <p className="text-xs text-slate-400 flex items-center gap-1.5 truncate">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                {event.city}
+                {event.venue ? ` • ${event.venue}` : ''}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">

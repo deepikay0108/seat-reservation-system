@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../api/client';
+import EventPoster from '../components/EventPoster';
 
 const GUARANTEES = [
   {
@@ -299,40 +300,46 @@ export default function LandingPage({ user, onOpenAuth, onOpenEvents, onSelectEv
             {featuredEvents.map((ev) => (
               <div
                 key={ev.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-5 hover:border-slate-700 transition"
+                className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 hover:border-slate-700 transition"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
-                      {ev.category}
-                    </span>
-                    <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-slate-200">
-                      {Number(ev.ticket_price) === 0 ? (
-                        'Free'
-                      ) : (
-                        <>
-                          <IndianRupee className="w-3 h-3 text-emerald-400" />
-                          {Number(ev.ticket_price).toLocaleString('en-IN')}
-                        </>
-                      )}
-                    </span>
+                  <div className="relative h-40 w-full overflow-hidden border-b border-slate-800 bg-slate-950">
+                    <EventPoster event={ev} className="h-full w-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent" />
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-slate-950/80 backdrop-blur border border-indigo-500/40 px-2.5 py-0.5 text-xs font-medium text-indigo-300">
+                        {ev.category}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-950/85 backdrop-blur border border-slate-700 px-2.5 py-0.5 text-xs font-semibold text-slate-100">
+                        {Number(ev.ticket_price) === 0 ? (
+                          'Free'
+                        ) : (
+                          <>
+                            <IndianRupee className="w-3 h-3 text-emerald-400" />
+                            {Number(ev.ticket_price).toLocaleString('en-IN')}
+                          </>
+                        )}
+                      </span>
+                    </div>
                   </div>
-                  <h3 className="mt-3 text-lg font-semibold text-white">{ev.title}</h3>
-                  <div className="mt-2.5 space-y-1 text-xs text-slate-400">
-                    <p className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5" />
-                      {ev.city} {ev.venue ? `• ${ev.venue}` : ''}
-                    </p>
-                    <p className="flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {new Date(ev.event_date).toLocaleDateString(undefined, {
-                        dateStyle: 'medium',
-                      })}
-                    </p>
+                  <div className="p-5 pb-0">
+                    <h3 className="text-lg font-semibold text-white">{ev.title}</h3>
+                    <div className="mt-2.5 space-y-1 text-xs text-slate-400">
+                      <p className="flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5" />
+                        {ev.city} {ev.venue ? `• ${ev.venue}` : ''}
+                      </p>
+                      <p className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5" />
+                        {new Date(ev.event_date).toLocaleDateString(undefined, {
+                          dateStyle: 'medium',
+                        })}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-5 pt-3 border-t border-slate-800 flex items-center justify-between">
+                <div className="m-5 mt-5 pt-3 border-t border-slate-800 flex items-center justify-between">
                   <span className="text-xs font-medium text-emerald-400">
                     {ev.available_seats} / {ev.total_capacity} seats left
                   </span>

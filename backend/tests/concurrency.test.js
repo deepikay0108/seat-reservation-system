@@ -132,6 +132,7 @@ async function runTests() {
         city: 'Hyderabad',
         category: 'Music',
         layout_type: 'CONCERT',
+        poster_key: 'distributed-systems',
         venue: 'Hitex Open Air Arena',
         ticket_price: 499,
         event_date: new Date(Date.now() + 86400000).toISOString(),
@@ -142,6 +143,14 @@ async function runTests() {
     const eventId = createEvent.body.event.id;
     createdEventIds.push(eventId);
     assert.strictEqual(createEvent.body.event.available_seats, 5);
+    assert.strictEqual(createEvent.body.event.poster_key, 'distributed-systems');
+
+    // Verify idempotent project event seeding (no duplicates on repeat call)
+    const seed1 = await request(baseUrl, '/api/events/seed', { method: 'POST', token: tokenA });
+    const seed2 = await request(baseUrl, '/api/events/seed', { method: 'POST', token: tokenA });
+    assert.strictEqual(seed1.status, 201);
+    assert.strictEqual(seed2.status, 201);
+    assert.strictEqual(seed2.body.inserted_count, 0, 'Repeated seed must not create duplicate events');
 
     // Check seat map generated exact 5 seats
     const seatMapRes = await request(baseUrl, `/api/events/${eventId}/seats`, { token: tokenA });

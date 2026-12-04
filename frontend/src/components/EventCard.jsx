@@ -12,6 +12,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { generateUuid } from '../api/client';
+import EventPoster from './EventPoster';
 
 export default function EventCard({ event, onHoldCreated, onOpenSeatMap, onNavigateBookings }) {
   const [seatsCount, setSeatsCount] = useState(1);
@@ -73,17 +74,36 @@ export default function EventCard({ event, onHoldCreated, onOpenSeatMap, onNavig
   };
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg transition hover:border-slate-700">
+    <div className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70 shadow-lg transition hover:border-slate-700">
       <div>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-medium text-indigo-300 border border-indigo-500/30">
-              {event.category}
+        <div className="relative h-40 w-full overflow-hidden border-b border-slate-800 bg-slate-950">
+          <EventPoster event={event} className="h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent" />
+          <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center rounded-full bg-slate-950/85 backdrop-blur px-2.5 py-0.5 text-xs font-medium text-indigo-300 border border-indigo-500/40">
+                {event.category}
+              </span>
+              <span className="inline-flex items-center rounded-full bg-slate-950/85 backdrop-blur px-2 py-0.5 text-[10px] font-mono text-slate-300 border border-slate-700">
+                {event.layout_type || 'CONCERT'}
+              </span>
+            </div>
+
+            <span
+              title="G5 Book Reconciliation: Available + Held + Booked = Total"
+              className={`inline-flex items-center gap-1 rounded-full bg-slate-950/85 backdrop-blur px-2 py-0.5 text-[11px] font-medium border shrink-0 ${
+                isReconciled
+                  ? 'text-emerald-300 border-emerald-500/40'
+                  : 'text-rose-300 border-rose-500/40'
+              }`}
+            >
+              <ShieldCheck className="w-3 h-3" />
+              {isReconciled ? 'Reconciled' : 'Mismatch'}
             </span>
-            <span className="inline-flex items-center rounded-full bg-slate-800/90 px-2 py-0.5 text-[10px] font-mono text-slate-300 border border-slate-700">
-              {event.layout_type || 'CONCERT'}
-            </span>
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-semibold text-slate-200 border border-slate-700">
+          </div>
+
+          <div className="absolute bottom-2.5 right-3">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-950/90 backdrop-blur px-2.5 py-0.5 text-xs font-semibold text-white border border-slate-700">
               {unitPrice === 0 ? (
                 'Free'
               ) : (
@@ -94,21 +114,10 @@ export default function EventCard({ event, onHoldCreated, onOpenSeatMap, onNavig
               )}
             </span>
           </div>
-
-          <span
-            title="G5 Book Reconciliation: Available + Held + Booked = Total"
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border shrink-0 ${
-              isReconciled
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-            }`}
-          >
-            <ShieldCheck className="w-3 h-3" />
-            {isReconciled ? 'Reconciled' : 'Mismatch'}
-          </span>
         </div>
 
-        <h3 className="mt-3 text-lg font-semibold text-white">{event.title}</h3>
+        <div className="p-5 pb-0">
+          <h3 className="text-lg font-semibold text-white">{event.title}</h3>
         {event.description && (
           <p className="mt-1.5 text-sm text-slate-400 line-clamp-2">{event.description}</p>
         )}
@@ -156,8 +165,9 @@ export default function EventCard({ event, onHoldCreated, onOpenSeatMap, onNavig
           </div>
         </div>
       </div>
+      </div>
 
-      <div className="mt-4 pt-3 border-t border-slate-800/80 space-y-2.5">
+      <div className="m-5 mt-4 pt-3 border-t border-slate-800/80 space-y-2.5">
         {error && (
           <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
             {error}

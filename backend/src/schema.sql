@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS events (
   category VARCHAR(120) NOT NULL,
   venue VARCHAR(255) NOT NULL DEFAULT 'Main Venue',
   layout_type VARCHAR(30) NOT NULL DEFAULT 'CONCERT' CHECK (layout_type IN ('CONCERT', 'BUS', 'WORKSHOP')),
+  poster_key VARCHAR(60) NOT NULL DEFAULT 'distributed-systems',
+  image_url TEXT,
   ticket_price NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (ticket_price >= 0),
   event_date TIMESTAMPTZ NOT NULL,
   total_capacity INT NOT NULL CHECK (total_capacity > 0),
@@ -87,6 +89,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS venue VARCHAR(255) NOT NULL DEFAULT 'Main Venue';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS layout_type VARCHAR(30) NOT NULL DEFAULT 'CONCERT';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS poster_key VARCHAR(60) NOT NULL DEFAULT 'distributed-systems';
+ALTER TABLE events ADD COLUMN IF NOT EXISTS image_url TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS ticket_price NUMERIC(10, 2) NOT NULL DEFAULT 0;
 
 ALTER TABLE holds ADD COLUMN IF NOT EXISTS seat_codes TEXT[] NOT NULL DEFAULT '{}';

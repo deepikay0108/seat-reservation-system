@@ -19,6 +19,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api, getHoldIdempotencyKey } from '../api/client';
+import EventPoster from '../components/EventPoster';
 import HoldTimer from '../components/HoldTimer';
 
 const STATUS_DISPLAY = {
@@ -336,24 +337,29 @@ export default function MyBookingsPage({ onHoldChanged }) {
                       key={hold.id}
                       className="rounded-2xl border border-indigo-500/30 bg-slate-900/80 p-5 shadow-lg space-y-4"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-mono text-slate-400">HOLD #{hold.id}</span>
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.classes}`}
-                            >
-                              {statusMeta.label}
-                            </span>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="h-14 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+                            <EventPoster event={hold} className="h-full w-full object-cover" />
                           </div>
-                          <h3 className="mt-1 text-base font-semibold text-white">
-                            {hold.event_title}
-                          </h3>
-                          <p className="text-xs text-slate-400">
-                            {hold.event_city}
-                            {hold.event_venue ? ` • ${hold.event_venue}` : ''} • {hold.seats_count}{' '}
-                            seat{hold.seats_count > 1 ? 's' : ''}
-                          </p>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-mono text-slate-400">HOLD #{hold.id}</span>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.classes}`}
+                              >
+                                {statusMeta.label}
+                              </span>
+                            </div>
+                            <h3 className="mt-1 text-base font-semibold text-white truncate">
+                              {hold.event_title}
+                            </h3>
+                            <p className="text-xs text-slate-400 truncate">
+                              {hold.event_city}
+                              {hold.event_venue ? ` • ${hold.event_venue}` : ''} • {hold.seats_count}{' '}
+                              seat{hold.seats_count > 1 ? 's' : ''}
+                            </p>
+                          </div>
                         </div>
                         <HoldTimer expiresAt={hold.expires_at} onExpire={() => loadData(true)} />
                       </div>
@@ -448,22 +454,29 @@ export default function MyBookingsPage({ onHoldChanged }) {
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-200">
-                              <Ticket className="w-3.5 h-3.5 text-emerald-400" />
-                              {refCode}
-                            </span>
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.classes}`}
-                            >
-                              {statusMeta.label}
-                            </span>
-                            <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                              {b.payment_status || 'PAID'} • {b.payment_method || 'UPI'}
-                            </span>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="h-14 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+                            <EventPoster event={b} className="h-full w-full object-cover" />
                           </div>
-                          <h3 className="mt-2 text-lg font-bold text-white">{b.event_title}</h3>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-200">
+                                <Ticket className="w-3.5 h-3.5 text-emerald-400" />
+                                {refCode}
+                              </span>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusMeta.classes}`}
+                              >
+                                {statusMeta.label}
+                              </span>
+                              <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+                                {b.payment_status || 'PAID'} • {b.payment_method || 'UPI'}
+                              </span>
+                            </div>
+                            <h3 className="mt-2 text-lg font-bold text-white truncate">
+                              {b.event_title}
+                            </h3>
+                          </div>
                         </div>
 
                         <div className="flex flex-col items-center rounded-xl border border-slate-800 bg-slate-950/90 px-3 py-2 text-center shrink-0">

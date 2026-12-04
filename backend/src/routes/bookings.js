@@ -42,6 +42,8 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          e.category AS event_category,
          e.venue AS event_venue,
          e.layout_type AS event_layout_type,
+         e.poster_key AS event_poster_key,
+         e.image_url AS event_image_url,
          e.ticket_price AS event_ticket_price,
          e.event_date AS event_date,
          e.total_capacity,
@@ -74,6 +76,8 @@ router.get('/my-bookings', authenticate, async (req, res, next) => {
          e.category AS event_category,
          e.venue AS event_venue,
          e.layout_type AS event_layout_type,
+         e.poster_key AS event_poster_key,
+         e.image_url AS event_image_url,
          e.event_date AS event_date,
          e.total_capacity,
          e.available_seats

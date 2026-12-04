@@ -8,72 +8,99 @@ const router = express.Router();
 
 const SAMPLE_EVENTS = [
   {
-    title: 'Deccan Indie & Synth Night',
-    description: 'Live electronic and indie music showcase with tiered VIP & stadium seating.',
+    title: 'Distributed Systems & High-Concurrency Architecture Summit',
+    description:
+      'Deep-dive engineering summit covering PostgreSQL row locks, idempotency keys, and zero-oversell booking architectures.',
     city: 'Hyderabad',
-    category: 'Music',
-    venue: 'Hitex Open Air Arena, Madhapur',
+    category: 'Tech',
+    venue: 'Hitex Convention Auditorium, Madhapur',
     layout_type: 'CONCERT',
-    ticket_price: 799,
+    poster_key: 'distributed-systems',
+    ticket_price: 1299,
     days_ahead: 4,
     total_capacity: 40,
   },
   {
-    title: 'Distributed Systems & Concurrency Summit',
-    description: 'Deep-dive engineering pods on PostgreSQL locks, queues, and fault tolerance.',
+    title: 'Smart City & Civic Governance Hackathon Demo Day',
+    description:
+      'Live civic-tech expo featuring urban transit, public safety, and real-time infrastructure teams pitching on the main stage.',
     city: 'Bangalore',
-    category: 'Tech',
-    venue: 'NIMHANS Convention Centre, Hosur Rd',
+    category: 'Civic Tech',
+    venue: 'IISc Civic Innovation Hall, Malleswaram',
+    layout_type: 'CONCERT',
+    poster_key: 'civic-hackathon',
+    ticket_price: 499,
+    days_ahead: 6,
+    total_capacity: 48,
+  },
+  {
+    title: 'Full-Stack Cloud & Edge Deployment Intensive',
+    description:
+      'Hands-on coding workshop building transactional APIs, edge static sites, and PostgreSQL migrations in collaborative pods.',
+    city: 'Bangalore',
+    category: 'Workshops',
+    venue: 'Indiranagar Dev Lab & Studio, 100ft Rd',
     layout_type: 'WORKSHOP',
-    ticket_price: 1299,
-    days_ahead: 7,
+    poster_key: 'cloud-edge',
+    ticket_price: 899,
+    days_ahead: 3,
+    total_capacity: 24,
+  },
+  {
+    title: 'Indie Dev & Product Builder Meetup: Hyderabad & Bangalore',
+    description:
+      'Founders, systems builders, and indie hackers sharing product teardowns, scaling stories, and live lightning demos.',
+    city: 'Hyderabad',
+    category: 'Meetup',
+    venue: 'T-Hub Phase 2 Tiered Amphitheatre, Raidurg',
+    layout_type: 'CONCERT',
+    poster_key: 'indie-meetup',
+    ticket_price: 399,
+    days_ahead: 5,
     total_capacity: 36,
   },
   {
-    title: 'Pottery & Contemporary Printmaking Studio',
-    description: 'Hands-on weekend studio tables with all clay and linocut materials included.',
-    city: 'Hyderabad',
-    category: 'Arts',
-    venue: 'Kalakriti Art Gallery, Banjara Hills',
-    layout_type: 'WORKSHOP',
-    ticket_price: 599,
-    days_ahead: 3,
-    total_capacity: 18,
-  },
-  {
-    title: 'Bangalore Midnight Premier Futsal Cup',
-    description: 'Floodlit 5v5 knockout tournament finals with courtside VIP rows.',
-    city: 'Bangalore',
-    category: 'Sports',
-    venue: 'Play Arena, Sarjapur Road',
-    layout_type: 'CONCERT',
-    ticket_price: 399,
-    days_ahead: 5,
-    total_capacity: 30,
-  },
-  {
-    title: 'Mumbai Standup & Improv Special',
-    description: 'An intimate evening of observational comedy and live crowd work.',
+    title: 'Live Systems & Incident Response Simulation Night',
+    description:
+      'Interactive production war-room simulation tackling lock contention, hold expiry storms, and zero-drift reconciliation.',
     city: 'Mumbai',
-    category: 'Comedy',
-    venue: 'Habitat Comedy Studio, Khar',
+    category: 'Workshops',
+    venue: 'BKC Engineering Arena, Bandra East',
     layout_type: 'CONCERT',
+    poster_key: 'incident-sim',
     ticket_price: 699,
-    days_ahead: 6,
+    days_ahead: 7,
     total_capacity: 32,
   },
   {
-    title: 'Hyderabad → Bangalore Express Sleeper Coach',
-    description: 'Overnight luxury Volvo multi-axle express with reserved window & aisle seats.',
+    title: 'Hyderabad → Bangalore Tech Express Sleeper Coach',
+    description:
+      'Overnight developer shuttle coach linking Hyderabad & Bangalore tech corridors with reserved window & aisle seats.',
     city: 'Hyderabad',
     category: 'Bus/Travel',
-    venue: 'Gachibowli Pickup Bay 4',
+    venue: 'Gachibowli Tech Corridor Bay 4',
     layout_type: 'BUS',
+    poster_key: 'tech-shuttle',
     ticket_price: 950,
     days_ahead: 2,
     total_capacity: 24,
   },
 ];
+
+function inferPosterKey(rawPosterKey, category = '', layoutType = 'CONCERT') {
+  if (typeof rawPosterKey === 'string' && rawPosterKey.trim()) {
+    return rawPosterKey.trim().toLowerCase().slice(0, 60);
+  }
+  const cat = String(category || '').toLowerCase();
+  if (layoutType === 'BUS' || cat.includes('bus') || cat.includes('travel')) return 'tech-shuttle';
+  if (cat.includes('civic')) return 'civic-hackathon';
+  if (cat.includes('meetup')) return 'indie-meetup';
+  if (cat.includes('workshop') || cat.includes('cloud')) return 'cloud-edge';
+  if (cat.includes('music') || cat.includes('comedy') || cat.includes('arts') || cat.includes('sports')) {
+    return 'live-stage';
+  }
+  return 'distributed-systems';
+}
 
 function parsePositiveInt(value) {
   if (typeof value === 'number') {
@@ -108,6 +135,8 @@ function serializeEvent(ev) {
   return {
     ...ev,
     layout_type: ev.layout_type || 'CONCERT',
+    poster_key: inferPosterKey(ev.poster_key, ev.category, ev.layout_type),
+    image_url: ev.image_url || null,
     ticket_price: Number(ev.ticket_price || 0),
     total_capacity: totalCapacity,
     available_seats: availableSeats,
@@ -128,6 +157,8 @@ const EVENT_WITH_COUNTS_SELECT = `
     e.category,
     e.venue,
     e.layout_type,
+    e.poster_key,
+    e.image_url,
     e.ticket_price,
     e.event_date,
     e.total_capacity,
@@ -161,6 +192,8 @@ router.get('/public', async (req, res, next) => {
          e.category,
          e.venue,
          e.layout_type,
+         e.poster_key,
+         e.image_url,
          e.ticket_price,
          e.event_date,
          e.total_capacity,
@@ -282,7 +315,7 @@ router.get('/reconciliation', authenticate, async (req, res, next) => {
   }
 });
 
-// Sample event seeder for quick demo / testing
+// Idempotent project event seeder (never duplicates on repeated clicks)
 router.post('/seed', authenticate, async (req, res, next) => {
   const client = await pool.connect();
   try {
@@ -301,10 +334,10 @@ router.post('/seed', authenticate, async (req, res, next) => {
       const eventDate = new Date(Date.now() + sample.days_ahead * 24 * 60 * 60 * 1000).toISOString();
       const created = await client.query(
         `INSERT INTO events (
-           title, description, city, category, venue, layout_type, ticket_price, event_date,
-           total_capacity, available_seats, created_by
+           title, description, city, category, venue, layout_type, poster_key, image_url,
+           ticket_price, event_date, total_capacity, available_seats, created_by
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10, $10, $11)
          RETURNING *`,
         [
           sample.title,
@@ -313,6 +346,7 @@ router.post('/seed', authenticate, async (req, res, next) => {
           sample.category,
           sample.venue,
           sample.layout_type,
+          sample.poster_key,
           sample.ticket_price,
           eventDate,
           sample.total_capacity,
@@ -547,6 +581,9 @@ router.post('/', authenticate, async (req, res, next) => {
   const venueRaw = typeof req.body?.venue === 'string' ? req.body.venue.trim() : '';
   const venue = venueRaw || 'Main Venue';
   const layoutType = normalizeLayoutType(req.body?.layout_type, category);
+  const posterKey = inferPosterKey(req.body?.poster_key, category, layoutType);
+  const imageUrlRaw = typeof req.body?.image_url === 'string' ? req.body.image_url.trim() : '';
+  const imageUrl = imageUrlRaw || null;
   const ticketPrice = parseNonNegativePrice(req.body?.ticket_price);
   const eventDateRaw = req.body?.event_date;
   const totalCapacity = parsePositiveInt(req.body?.total_capacity);
@@ -562,6 +599,9 @@ router.post('/', authenticate, async (req, res, next) => {
   }
   if (!layoutType) {
     return res.status(400).json({ error: 'layout_type must be CONCERT, BUS, or WORKSHOP.' });
+  }
+  if (imageUrl && !/^https?:\/\/.+/i.test(imageUrl)) {
+    return res.status(400).json({ error: 'image_url must start with http:// or https://.' });
   }
   if (ticketPrice === null) {
     return res.status(400).json({ error: 'ticket_price must be a non-negative number.' });
@@ -581,10 +621,10 @@ router.post('/', authenticate, async (req, res, next) => {
 
     const result = await client.query(
       `INSERT INTO events (
-         title, description, city, category, venue, layout_type, ticket_price, event_date,
-         total_capacity, available_seats, created_by
+         title, description, city, category, venue, layout_type, poster_key, image_url,
+         ticket_price, event_date, total_capacity, available_seats, created_by
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12)
        RETURNING *`,
       [
         title,
@@ -593,6 +633,8 @@ router.post('/', authenticate, async (req, res, next) => {
         category,
         venue,
         layoutType,
+        posterKey,
+        imageUrl,
         ticketPrice,
         eventDate,
         totalCapacity,
