@@ -1,0 +1,185 @@
+import { useState } from 'react';
+import { Calendar, CheckCircle2, MapPin, Minus, Plus, ShieldCheck, Ticket } from 'lucide-react';
+
+export default function EventCard({ event, onHoldCreated, onNavigateBookings }) {
+  const [seatsCount, setSeatsCount] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [holdSuccess, setHoldSuccess] = useState(null);
+
+  const available = Number(event.available_seats);
+  const total = Number(event.total_capacity);
+  const activeHolds = Number(event.active_holds || 0);
+  const confirmedBookings = Number(event.confirmed_bookings || 0);
+  const isReconciled = available + activeHolds + confirmedBookings === total;
+
+  const pctAvailable = total > 0 ? Math.round((available / total) * 100) : 0;
+  const barColor =
+    available === 0 ? 'bg-rose-500' : pctAvailable <= 30 ? 'bg-amber-500' : 'bg-emerald-500';
+
+  const formattedDate = new Date(event.event_date).toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  const handleSeatChange = (nextVal) => {
+    const parsed = Number.parseInt(nextVal, 10);
+    if (Number.isNaN(parsed)) {
+      setSeatsCount(1);
+      return;
+    }
+    const maxAllowed = Math.max(1, available);
+    setSeatsCount(Math.min(maxAllowed, Math.max(1, parsed)));
+  };
+
+  const handleHoldSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setHoldSuccess(null);
+    setLoading(true);
+
+    try {
+      const result = await onHoldCreated(event.id, seatsCount);
+      setHoldSuccess(result.hold);
+      setSeatsCount(1);
+    } catch (err) {
+      setError(err.message || 'Could not place hold.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg transition hover:border-slate-700">
+      <div>
+        <div className="flex items-start justify-between gap-3">
+          <span className="inline-flex items-center rounded-full bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-300 border border-indigo-500/30">
+            {event.category}
+          </span>
+          <span
+            title="G5 Book Reconciliation: Available + Held + Booked = Total"
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border ${
+              isReconciled
+                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {isReconciled ? 'Books Reconciled' : 'Mismatch'}
+          </span>
+        </div>
+
+        <h3 className="mt-3 text-lg font-semibold text-white">{event.title}</h3>
+        {event.description && (
+          <p className="mt-1.5 text-sm text-slate-400 line-clamp-2">{event.description}</p>
+        )}
+
+        <div className="mt-4 space-y-1.5 text-xs text-slate-300">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-3.5 h-3.5 text-slate-400" />
+            <span>{event.city}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <span>{formattedDate}</span>
+          </div>
+        </div>
+
+        <div className="mt-5 rounded-xl bg-slate-950/80 border border-slate-800 p-3.5">
+          <div className="flex items-baseline justify-between">
+            <span className="text-xs font-medium text-slate-400">Live Availability</span>
+            <span className="text-sm font-semibold text-white">
+              <span className={available === 0 ? 'text-rose-400' : 'text-emerald-400'}>
+                {available}
+              </span>{' '}
+              <span className="text-slate-500">/ {total} seats</span>
+            </span>
+          </div>
+
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full transition-all duration-300 ${barColor}`}
+              style={{ width: `${pctAvailable}%` }}
+            />
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono">
+            <span>Avail: {available}</span>
+            <span>+ Held: {activeHolds}</span>
+            <span>+ Booked: {confirmedBookings}</span>
+            <span className="text-slate-200 font-semibold">= {total}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 pt-3 border-t border-slate-800/80">
+        {error && (
+          <div className="mb-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {holdSuccess && (
+          <div className="mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
+            <div className="flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>
+                Held {holdSuccess.seats_count} seat{holdSuccess.seats_count > 1 ? 's' : ''} for 2
+                minutes!
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onNavigateBookings}
+              className="mt-1.5 text-emerald-300 underline hover:text-emerald-200 font-medium"
+            >
+              Confirm in My Bookings →
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleHoldSubmit} className="flex items-center gap-2">
+          <div className="flex items-center rounded-lg border border-slate-700 bg-slate-950">
+            <button
+              type="button"
+              disabled={available === 0 || seatsCount <= 1 || loading}
+              onClick={() => handleSeatChange(seatsCount - 1)}
+              className="p-2 text-slate-300 hover:text-white disabled:opacity-40"
+              aria-label="Decrease seats"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <input
+              type="number"
+              min={1}
+              max={Math.max(1, available)}
+              value={seatsCount}
+              disabled={available === 0 || loading}
+              onChange={(e) => handleSeatChange(e.target.value)}
+              className="w-12 bg-transparent text-center text-sm font-medium text-white focus:outline-none"
+              aria-label="Seats count"
+            />
+            <button
+              type="button"
+              disabled={available === 0 || seatsCount >= available || loading}
+              onClick={() => handleSeatChange(seatsCount + 1)}
+              className="p-2 text-slate-300 hover:text-white disabled:opacity-40"
+              aria-label="Increase seats"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={available === 0 || loading}
+            className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+          >
+            <Ticket className="w-4 h-4" />
+            {available === 0 ? 'Sold Out' : loading ? 'Holding...' : 'Hold Seats (2m)'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
